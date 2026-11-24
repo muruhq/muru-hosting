@@ -1,6 +1,6 @@
 name: Bug report
 description: Something in muru-hosting does not work as designed
-labels: [bug]
+labels: [bug, status:triage]
 body:
   - type: markdown
     attributes:

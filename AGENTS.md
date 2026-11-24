@@ -257,10 +257,24 @@ the pre-commit hook, and inserts the missing blank lines with `--fix`.
   tested. A problem that is only mentioned in a report is lost, so file
   it when it is found and say in the report which issues were opened.
 
+- Give every open issue exactly one status label, which is where it
+  stands: `status:triage` while it waits for the maintainer to decide
+  where it goes, `status:next` once it is picked to be worked on next,
+  `status:in-progress` while it is worked on, `status:backlog` for work
+  accepted but not for now, and `status:icebox` for work kept with no
+  commitment to do it. Label a speculative idea `idea` as well, whatever
+  its status. A new issue gets `status:triage`, and the maintainer moves
+  it from there, except a flaky test or a problem fixed on the branch
+  that found it, which gets `status:next`.
+
 - Keep the project board true to the work: every open issue is on it,
   with its fields set, since it is how the maintainer decides what comes
-  next. The maintainer moves issues to Next; take the Next issue with the
-  lowest Order.
+  next. The status label is the source of truth and the board's Status
+  follows it: triage, backlog and icebox are Backlog there, `Closes #N`
+  in a pull request moves the issue to In Review, and closing it moves it
+  to Done, when its status label comes off. Take the `status:next` issue
+  with the lowest Order, and when its branch is made change its label to
+  `status:in-progress` and move it to In Progress on the board.
 
 ## Commands
 
