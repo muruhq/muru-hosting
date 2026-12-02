@@ -64,10 +64,9 @@ for a proof of concept that uses Muru rather than being it.
 - A workaround is never recorded in a code comment alone. In the same
   step as the upstream issue, open an issue in this repository with the
   `workaround` label, saying which upstream issue it waits on, where the
-  workaround is and what to change when the upstream issue closes, and
-  put it on the project board. The comment beside the code names both
-  issues. This holds for any upstream project, not only Muru: wrapture,
-  unwrapt, Django and the rest.
+  workaround is and what to change when the upstream issue closes. The
+  comment beside the code names both issues. This holds for any upstream
+  project, not only Muru: wrapture, unwrapt, Django and the rest.
 
 - A bug in Muru found here is an issue in muruhq/muru, with the smallest
   reproduction that does not need muru-hosting.
@@ -217,15 +216,12 @@ the pre-commit hook, and inserts the missing blank lines with `--fix`.
   so committing early makes review harder.
 
 - `main` is the default branch, and while the project is a proof of
-  concept the only long-lived one. Work happens on feature branches
-  merged into `main` through a pull request. A change is not treated as
-  landed until the GitHub Actions run for the pushed merge has passed.
+  concept work is committed straight to it, with no feature branches and
+  no pull requests. A change is not treated as landed until the GitHub
+  Actions run for the pushed commit has passed.
 
-- Pull requests are merged with a merge commit (`gh pr merge --merge`),
-  never squashed or rebased, so each commit on a branch survives with the
-  issue it names. A branch carries one commit per issue rather than
-  fix-up commits. Never rebase or force-push a branch that has been
-  pushed.
+- A piece of work is one commit that names the issues it serves, rather
+  than a run of fix-up commits. Never rebase or force-push `main`.
 
 ## Project process
 
@@ -248,7 +244,7 @@ the pre-commit hook, and inserts the missing blank lines with `--fix`.
   work is found or deferred, open an issue in the same step. Write it with
   the headings and label of the matching issue form, or a plain structure
   for work no form fits, and do not hard-wrap its text, since GitHub
-  shows every line break. A pull request that finishes an issue says
+  shows every line break. A commit that finishes an issue says
   `Closes #N`.
 
 - Open an issue for every problem found along the way, not only for the
@@ -264,17 +260,13 @@ the pre-commit hook, and inserts the missing blank lines with `--fix`.
   accepted but not for now, and `status:icebox` for work kept with no
   commitment to do it. Label a speculative idea `idea` as well, whatever
   its status. A new issue gets `status:triage`, and the maintainer moves
-  it from there, except a flaky test or a problem fixed on the branch
+  it from there, except a flaky test or a problem fixed in the work
   that found it, which gets `status:next`.
 
-- Keep the project board true to the work: every open issue is on it,
-  with its fields set, since it is how the maintainer decides what comes
-  next. The status label is the source of truth and the board's Status
-  follows it: triage, backlog and icebox are Backlog there, `Closes #N`
-  in a pull request moves the issue to In Review, and closing it moves it
-  to Done, when its status label comes off. Take the `status:next` issue
-  with the lowest Order, and when its branch is made change its label to
-  `status:in-progress` and move it to In Progress on the board.
+- The status labels are how the maintainer decides what comes next, so
+  keep them true to the work. Take work from the `status:next` issues,
+  change an issue's label to `status:in-progress` when work on it starts,
+  and take its status label off when it closes.
 
 ## Commands
 
