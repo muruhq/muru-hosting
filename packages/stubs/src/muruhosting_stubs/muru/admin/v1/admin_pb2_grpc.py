@@ -64,6 +64,11 @@ class AdminStub:
                 request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveAppRequest.SerializeToString,
                 response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveReleasesResponse.FromString,
                 _registered_method=True)
+        self.SetAppSettings = channel.unary_unary(
+                '/muru.admin.v1.Admin/SetAppSettings',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.SetAppSettingsRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.AppSettings.FromString,
+                _registered_method=True)
         self.GetAppData = channel.unary_unary(
                 '/muru.admin.v1.Admin/GetAppData',
                 request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.GetAppDataRequest.SerializeToString,
@@ -169,6 +174,16 @@ class AdminStub:
                 request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.SetMaintenanceRequest.SerializeToString,
                 response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.MaintenanceStatus.FromString,
                 _registered_method=True)
+        self.RestartRelease = channel.unary_unary(
+                '/muru.admin.v1.Admin/RestartRelease',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartReleaseRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartReleaseResponse.FromString,
+                _registered_method=True)
+        self.CancelRestart = channel.unary_unary(
+                '/muru.admin.v1.Admin/CancelRestart',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.CancelRestartRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartReleaseResponse.FromString,
+                _registered_method=True)
         self.OverrideAccessLog = channel.unary_unary(
                 '/muru.admin.v1.Admin/OverrideAccessLog',
                 request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.OverrideAccessLogRequest.SerializeToString,
@@ -214,6 +229,16 @@ class AdminStub:
                 request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListUpstreamsRequest.SerializeToString,
                 response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListUpstreamsResponse.FromString,
                 _registered_method=True)
+        self.ListServices = channel.unary_unary(
+                '/muru.admin.v1.Admin/ListServices',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListServicesRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListServicesResponse.FromString,
+                _registered_method=True)
+        self.ActOnService = channel.unary_unary(
+                '/muru.admin.v1.Admin/ActOnService',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ActOnServiceRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ActOnServiceResponse.FromString,
+                _registered_method=True)
         self.ApplyConfig = channel.unary_unary(
                 '/muru.admin.v1.Admin/ApplyConfig',
                 request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ApplyConfigRequest.SerializeToString,
@@ -223,6 +248,11 @@ class AdminStub:
                 '/muru.admin.v1.Admin/DiffConfig',
                 request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.DiffConfigRequest.SerializeToString,
                 response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ConfigReport.FromString,
+                _registered_method=True)
+        self.ListDeployments = channel.unary_unary(
+                '/muru.admin.v1.Admin/ListDeployments',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListDeploymentsRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListDeploymentsResponse.FromString,
                 _registered_method=True)
         self.ExportConfig = channel.unary_unary(
                 '/muru.admin.v1.Admin/ExportConfig',
@@ -304,6 +334,11 @@ class AdminStub:
                 request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.UpgradeDaemonRequest.SerializeToString,
                 response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.UpgradeDaemonResponse.FromString,
                 _registered_method=True)
+        self.RestartDaemon = channel.unary_unary(
+                '/muru.admin.v1.Admin/RestartDaemon',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartDaemonRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartDaemonResponse.FromString,
+                _registered_method=True)
         self.Debug = channel.unary_unary(
                 '/muru.admin.v1.Admin/Debug',
                 request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.DebugRequest.SerializeToString,
@@ -364,6 +399,26 @@ class AdminStub:
                 request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListConditionsRequest.SerializeToString,
                 response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListConditionsResponse.FromString,
                 _registered_method=True)
+        self.OpenDetour = channel.unary_stream(
+                '/muru.admin.v1.Admin/OpenDetour',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.OpenDetourRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.DetourMessage.FromString,
+                _registered_method=True)
+        self.ListDetours = channel.unary_unary(
+                '/muru.admin.v1.Admin/ListDetours',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListDetoursRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListDetoursResponse.FromString,
+                _registered_method=True)
+        self.SetDetourTraffic = channel.unary_unary(
+                '/muru.admin.v1.Admin/SetDetourTraffic',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.SetDetourTrafficRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.Detour.FromString,
+                _registered_method=True)
+        self.PreviewRelease = channel.unary_unary(
+                '/muru.admin.v1.Admin/PreviewRelease',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PreviewReleaseRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ReleasePreview.FromString,
+                _registered_method=True)
 
 
 class AdminServicer:
@@ -383,7 +438,7 @@ class AdminServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ListProcesses(self, request, context):
-        """Section 13.10: the instance's processes as Muru supervises them, with
+        """The instance's processes as Muru supervises them, with
         what the operating system says of each and the last second's figures.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -405,6 +460,17 @@ class AdminServicer:
 
     def RemoveApp(self, request, context):
         """Remove an application and every release it has, or say what would go.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SetAppSettings(self, request, context):
+        """Issue 899: set and remove an application's own release settings,
+        which every release deployed after the change takes over the source's
+        [tool.muru] and under the release's own flags or table. The
+        application is created when it does not exist. Answers with the
+        settings as they now are.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -484,7 +550,7 @@ class AdminServicer:
         raise NotImplementedError('Method not implemented!')
 
     def StartRollout(self, request, context):
-        """Section 9.3: shift an application's traffic to a release step by step,
+        """Shift an application's traffic to a release step by step,
         with gates, and control the rollout; or move all of it at once.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -534,7 +600,7 @@ class AdminServicer:
         raise NotImplementedError('Method not implemented!')
 
     def SetScale(self, request, context):
-        """Section 7.4: pin or release a worker group's count, and read the
+        """Pin or release a worker group's count, and read the
         autoscaler's signals, decisions and churn for a release.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -548,15 +614,36 @@ class AdminServicer:
         raise NotImplementedError('Method not implemented!')
 
     def SetMaintenance(self, request, context):
-        """Section 4.12: serve the maintenance page for an application at the
+        """Serve the maintenance page for an application at the
         edge, or serve it as usual again.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def RestartRelease(self, request, context):
+        """Replace every worker of a release, or of one of its worker groups,
+        that was started before the call, each in its turn under the
+        group's max_surge and max_unavailable. The release's host takes the
+        turns, so the restart carries on while the daemon is stopped or
+        upgrading. The call returns once the workers are marked, or with
+        `wait` once they have all been replaced. The events restart.started,
+        worker.restarted and restart.finished follow it.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CancelRestart(self, request, context):
+        """Clear the marks of a restart under way: the workers not yet
+        replaced stay, and a replacement already started is finished.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def OverrideAccessLog(self, request, context):
-        """Section 11.2: change which requests the access log writes for a
+        """Change which requests the access log writes for a
         period, put the changes back, or list those in force.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -564,7 +651,7 @@ class AdminServicer:
         raise NotImplementedError('Method not implemented!')
 
     def DashboardLogin(self, request, context):
-        """Section 10.7: a single-use link that signs a browser in to the
+        """A single-use link that signs a browser in to the
         dashboard, which shows and never changes.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -573,7 +660,7 @@ class AdminServicer:
 
     def ApplicationUrls(self, request, context):
         """Every URL an application can be reached at, best first, worked out
-        from the routing (section 4.3, issue 815).
+        from the routing (issue 815).
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -600,7 +687,7 @@ class AdminServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ListHosts(self, request, context):
-        """Virtual hosts and routes (sections 4.3 and 4.5), as applied.
+        """Virtual hosts and routes, as applied.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -613,14 +700,28 @@ class AdminServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ListUpstreams(self, request, context):
-        """HTTP upstreams (section 4.13), as applied.
+        """HTTP upstreams, as applied.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListServices(self, request, context):
+        """Services, as applied, with what runs of each now.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ActOnService(self, request, context):
+        """Start, stop, restart or signal a service, or one instance of it.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def ApplyConfig(self, request, context):
-        """Declarative configuration (section 10.4): apply a document, compare
+        """Declarative configuration: apply a document, compare
         one with desired state, or export desired state as one.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -633,6 +734,14 @@ class AdminServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ListDeployments(self, request, context):
+        """The deployments, each with what it holds (issue 936). default is
+        always among them.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def ExportConfig(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -640,7 +749,7 @@ class AdminServicer:
         raise NotImplementedError('Method not implemented!')
 
     def TailLogs(self, request, context):
-        """Logs (sections 11.2 and 11.3): a release's output or the access log,
+        """Logs: a release's output or the access log,
         and reopening every log file after an external rotation.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -682,7 +791,7 @@ class AdminServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ListCache(self, request, context):
-        """The daemon's re-creatable data (sections 8.2, 8.3 and 13.8).
+        """The daemon's re-creatable data.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -703,7 +812,7 @@ class AdminServicer:
         raise NotImplementedError('Method not implemented!')
 
     def GetMetrics(self, request, context):
-        """Metrics (section 11.1): the node's Prometheus text exposition.
+        """Metrics: the node's Prometheus text exposition.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -718,7 +827,7 @@ class AdminServicer:
 
     def ListRequests(self, request, context):
         """The requests in flight now, queued or running, counted by worker
-        group and listed (section 11.7).
+        group and listed.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -734,33 +843,42 @@ class AdminServicer:
 
     def ReloadConfig(self, request, context):
         """Re-read the daemon's configuration file for what can change while
-        running (section 13.3).
+        running.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def UpgradeDaemon(self, request, context):
-        """Re-exec the daemon from the installed binary and replace the edge
-        (section 13.4). The daemon answers, then re-executes; the hosts and
+        """Re-exec the daemon from the installed binary and replace the edge.
+        The daemon answers, then re-executes; the hosts and
         the edge keep serving and the new image takes them over.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def RestartDaemon(self, request, context):
+        """Re-exec the daemon from the binary it runs, so that it reads its
+        configuration file afresh. The edge is left as it is. Refused when
+        the installed binary is of another version, which is an upgrade.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def Debug(self, request, context):
-        """Ask a release's workers something (section 11.7): status, stacks,
+        """Ask a release's workers something: status, stacks,
         tasks, inspect or logging, through the host's control connection.
-        DumpStacks and SetLogLevel of appendix B are the stacks and logging
-        operations of this one call.
+        Dumping stacks and setting a log level are operations of this one
+        call.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def NoteBundle(self, request, context):
-        """Section 11.9: say that a diagnostic bundle is being made of this
+        """Say that a diagnostic bundle is being made of this
         system, which is recorded as an event as the debug operations are.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -768,7 +886,7 @@ class AdminServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ListOverlays(self, request, context):
-        """Section 9.10: overlays, their state, and activating, ending,
+        """Overlays, their state, and activating, ending,
         previewing and promoting one.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -788,17 +906,17 @@ class AdminServicer:
         raise NotImplementedError('Method not implemented!')
 
     def RunCommand(self, request, context):
-        """Section 9.12: a command run with a release's interpreter,
+        """A command run with a release's interpreter,
         environment, user and source directory, its output streamed as it
         is written and its exit status last: one the application declares,
-        by name, or a one-off command. The Exec of appendix B.
+        by name, or a one-off command.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def ListCommands(self, request, context):
-        """Section 9.12: the commands a release declares, with their inputs
+        """The commands a release declares, with their inputs
         and the application's last run of each.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -806,7 +924,7 @@ class AdminServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ListCommandRuns(self, request, context):
-        """Section 9.12: the runs of an application's commands the daemon
+        """The runs of an application's commands the daemon
         keeps, one run, a run's output, and stopping a run (issue 688).
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -832,7 +950,41 @@ class AdminServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ListConditions(self, request, context):
-        """Section 9.10: the named conditions and their states (issue 123).
+        """The named conditions and their states (issue 123).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def OpenDetour(self, request, context):
+        """A detour, a release of kind detour that a
+        development run holds open for as long as this stream is open. The
+        first message says what was opened; later ones carry changes; the
+        release goes when the stream ends from either side.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListDetours(self, request, context):
+        """The open detours, never a secret.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SetDetourTraffic(self, request, context):
+        """Change what a detour takes: preview, all, share=N or class=NAME,
+        until changed or until a time, when it takes preview again.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def PreviewRelease(self, request, context):
+        """One-time entry links to a release's preview, a detour's or any
+        other release the edge routes to, and the Muru-Preview header value.
+        Nothing else the API answers carries a release's preview secret.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -870,6 +1022,11 @@ def add_AdminServicer_to_server(servicer, server):
                     servicer.RemoveApp,
                     request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveAppRequest.FromString,
                     response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveReleasesResponse.SerializeToString,
+            ),
+            'SetAppSettings': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetAppSettings,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.SetAppSettingsRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.AppSettings.SerializeToString,
             ),
             'GetAppData': grpc.unary_unary_rpc_method_handler(
                     servicer.GetAppData,
@@ -976,6 +1133,16 @@ def add_AdminServicer_to_server(servicer, server):
                     request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.SetMaintenanceRequest.FromString,
                     response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.MaintenanceStatus.SerializeToString,
             ),
+            'RestartRelease': grpc.unary_unary_rpc_method_handler(
+                    servicer.RestartRelease,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartReleaseRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartReleaseResponse.SerializeToString,
+            ),
+            'CancelRestart': grpc.unary_unary_rpc_method_handler(
+                    servicer.CancelRestart,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.CancelRestartRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartReleaseResponse.SerializeToString,
+            ),
             'OverrideAccessLog': grpc.unary_unary_rpc_method_handler(
                     servicer.OverrideAccessLog,
                     request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.OverrideAccessLogRequest.FromString,
@@ -1021,6 +1188,16 @@ def add_AdminServicer_to_server(servicer, server):
                     request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListUpstreamsRequest.FromString,
                     response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListUpstreamsResponse.SerializeToString,
             ),
+            'ListServices': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListServices,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListServicesRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListServicesResponse.SerializeToString,
+            ),
+            'ActOnService': grpc.unary_unary_rpc_method_handler(
+                    servicer.ActOnService,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ActOnServiceRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ActOnServiceResponse.SerializeToString,
+            ),
             'ApplyConfig': grpc.unary_unary_rpc_method_handler(
                     servicer.ApplyConfig,
                     request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ApplyConfigRequest.FromString,
@@ -1030,6 +1207,11 @@ def add_AdminServicer_to_server(servicer, server):
                     servicer.DiffConfig,
                     request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.DiffConfigRequest.FromString,
                     response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ConfigReport.SerializeToString,
+            ),
+            'ListDeployments': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListDeployments,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListDeploymentsRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListDeploymentsResponse.SerializeToString,
             ),
             'ExportConfig': grpc.unary_unary_rpc_method_handler(
                     servicer.ExportConfig,
@@ -1111,6 +1293,11 @@ def add_AdminServicer_to_server(servicer, server):
                     request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.UpgradeDaemonRequest.FromString,
                     response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.UpgradeDaemonResponse.SerializeToString,
             ),
+            'RestartDaemon': grpc.unary_unary_rpc_method_handler(
+                    servicer.RestartDaemon,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartDaemonRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartDaemonResponse.SerializeToString,
+            ),
             'Debug': grpc.unary_unary_rpc_method_handler(
                     servicer.Debug,
                     request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.DebugRequest.FromString,
@@ -1170,6 +1357,26 @@ def add_AdminServicer_to_server(servicer, server):
                     servicer.ListConditions,
                     request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListConditionsRequest.FromString,
                     response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListConditionsResponse.SerializeToString,
+            ),
+            'OpenDetour': grpc.unary_stream_rpc_method_handler(
+                    servicer.OpenDetour,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.OpenDetourRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.DetourMessage.SerializeToString,
+            ),
+            'ListDetours': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListDetours,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListDetoursRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListDetoursResponse.SerializeToString,
+            ),
+            'SetDetourTraffic': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetDetourTraffic,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.SetDetourTrafficRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.Detour.SerializeToString,
+            ),
+            'PreviewRelease': grpc.unary_unary_rpc_method_handler(
+                    servicer.PreviewRelease,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PreviewReleaseRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ReleasePreview.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -1334,6 +1541,33 @@ class Admin:
             '/muru.admin.v1.Admin/RemoveApp',
             muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveAppRequest.SerializeToString,
             muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveReleasesResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetAppSettings(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/SetAppSettings',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.SetAppSettingsRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.AppSettings.FromString,
             options,
             channel_credentials,
             insecure,
@@ -1912,6 +2146,60 @@ class Admin:
             _registered_method=True)
 
     @staticmethod
+    def RestartRelease(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/RestartRelease',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartReleaseRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartReleaseResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CancelRestart(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/CancelRestart',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.CancelRestartRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartReleaseResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def OverrideAccessLog(request,
             target,
             options=(),
@@ -2155,6 +2443,60 @@ class Admin:
             _registered_method=True)
 
     @staticmethod
+    def ListServices(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/ListServices',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListServicesRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListServicesResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ActOnService(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/ActOnService',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ActOnServiceRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ActOnServiceResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def ApplyConfig(request,
             target,
             options=(),
@@ -2198,6 +2540,33 @@ class Admin:
             '/muru.admin.v1.Admin/DiffConfig',
             muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.DiffConfigRequest.SerializeToString,
             muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ConfigReport.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListDeployments(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/ListDeployments',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListDeploymentsRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListDeploymentsResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -2641,6 +3010,33 @@ class Admin:
             _registered_method=True)
 
     @staticmethod
+    def RestartDaemon(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/RestartDaemon',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartDaemonRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RestartDaemonResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def Debug(request,
             target,
             options=(),
@@ -2954,6 +3350,114 @@ class Admin:
             '/muru.admin.v1.Admin/ListConditions',
             muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListConditionsRequest.SerializeToString,
             muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListConditionsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def OpenDetour(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/muru.admin.v1.Admin/OpenDetour',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.OpenDetourRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.DetourMessage.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListDetours(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/ListDetours',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListDetoursRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListDetoursResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetDetourTraffic(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/SetDetourTraffic',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.SetDetourTrafficRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.Detour.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def PreviewRelease(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/PreviewRelease',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PreviewReleaseRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ReleasePreview.FromString,
             options,
             channel_credentials,
             insecure,

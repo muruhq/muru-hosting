@@ -25,16 +25,27 @@
     {% csrf_token %}
     <button type="submit" class="quiet"{% if not live.previous_release %} disabled title="There is no earlier release to go back to"{% endif %}>Roll back{% if live.previous_release %} to {{ live.previous_release }}{% endif %}</button>
   </form>
+  {% if restart %}
+  <form method="post" action="{% url 'site-cancel-restart' site.owner.get_username site.name %}" data-confirm="Stop the restart, leaving the workers not yet replaced as they are?">
+    {% csrf_token %}
+    <button type="submit" class="quiet">Stop the restart</button>
+  </form>
+  {% else %}
   <form method="post" action="{% url 'site-restart' site.owner.get_username site.name %}" data-confirm="Restart the workers of release {{ live.current_release }}, one at a time?">
     {% csrf_token %}
     <button type="submit" class="quiet">Restart workers</button>
   </form>
+  {% endif %}
   <form method="post" action="{% url 'site-maintenance' site.owner.get_username site.name %}" data-confirm="{% if live.maintenance %}Turn the maintenance page off, so visitors reach the site again?{% else %}Show visitors the maintenance page in place of the site?{% endif %}">
     {% csrf_token %}
     <input type="hidden" name="on" value="{% if live.maintenance %}0{% else %}1{% endif %}">
     <button type="submit" class="quiet">Turn maintenance {% if live.maintenance %}off{% else %}on{% endif %}</button>
   </form>
 </div>
+{% endif %}
+
+{% if restart %}
+<p class="muted" role="status">Restarting the workers of release {{ live.current_release }}: {{ restart.total }} marked, {{ restart.left }} still to replace.</p>
 {% endif %}
 
 {% if rollout %}
@@ -76,8 +87,8 @@
     <tr>
       <td>{{ release.id }}{% if release.serving %} <span class="tag">serving</span>{% endif %}</td>
       <td>{{ release.state }}{% if release.message %}: {{ release.message }}{% endif %}</td>
-      <td>{{ release.deploy.description|default:"Not deployed by the hub" }}</td>
-      <td>{% if release.deploy.commit %}<code>{{ release.deploy.commit|slice:":12" }}</code>{% endif %}</td>
+      <td>{{ release.description|default:"No description" }}</td>
+      <td>{% if release.commit %}<code>{{ release.commit|slice:":12" }}</code>{% endif %}</td>
       <td>{{ release.created|date:"j M Y H:i" }} UTC</td>
       {% if may_operate %}
       <td>{% if release.promotable %}

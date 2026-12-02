@@ -78,51 +78,52 @@ def test_serving_a_release_promotes_that_release(
     assert AuditEntry.objects.get(action="promote").detail == "r1"
 
 
-def test_restarting_replaces_each_worker_in_turn(
+def test_restarting_asks_the_daemon_to_replace_the_workers_in_turn(
     client: Client, served: Site, helper: HelperClient, member: User, tape: Tape
 ) -> None:
-    helper.release.returns(  # type: ignore[attr-defined]
-        admin_pb2.Release(
-            id="r2",
-            workers=[
-                admin_pb2.Worker(index=0, group="default", state="ready"),
-                admin_pb2.Worker(index=1, group="default", state="ready"),
-            ],
+    helper.restart.returns(  # type: ignore[attr-defined]
+        admin_pb2.RestartReleaseResponse(
+            app="site",
+            release="r2",
+            workers=[admin_pb2.Worker(index=0), admin_pb2.Worker(index=1)],
         )
-    )
-    helper.restart_worker.returns(admin_pb2.WorkerDebug(ok=True))  # type: ignore[attr-defined]
-    client.force_login(member)
-
-    response = client.post("/sites/alice/blog/restart/", follow=True)
-
-    assert "Restarted 2 workers of release r2." in response.text
-    tape.assert_order(
-        tape.where(label="HelperClient.restart_worker").with_args(index=0),
-        tape.where(label="HelperClient.restart_worker").with_args(index=1),
-    )
-
-
-def test_a_restart_stops_at_a_worker_that_refuses(
-    client: Client, served: Site, helper: HelperClient, member: User, tape: Tape
-) -> None:
-    helper.release.returns(  # type: ignore[attr-defined]
-        admin_pb2.Release(
-            id="r2",
-            workers=[
-                admin_pb2.Worker(index=0, group="default", state="ready"),
-                admin_pb2.Worker(index=1, group="default", state="ready"),
-            ],
-        )
-    )
-    helper.restart_worker.returns(  # type: ignore[attr-defined]
-        admin_pb2.WorkerDebug(ok=False, error="a debugger is attached")
     )
     client.force_login(member)
 
     response = client.post("/sites/alice/blog/restart/", follow=True)
 
-    assert "Restarted 0 of 2 workers, then one refused: a debugger is attached" in response.text
-    tape.where(label="HelperClient.restart_worker").assert_once()
+    assert "Restarting 2 workers of release r2, one at a time." in response.text
+    tape.where(label="HelperClient.restart").with_args(release="r2").assert_once()
+    assert AuditEntry.objects.get(action="restart").succeeded
+
+
+def test_a_restart_under_way_is_shown_and_can_be_stopped(
+    client: Client, served: Site, helper: HelperClient, member: User, tape: Tape
+) -> None:
+    helper.releases.returns(  # type: ignore[attr-defined]
+        [
+            admin_pb2.Release(
+                id="r2",
+                state="ready",
+                serving=True,
+                restart=admin_pb2.RestartStatus(total=3, left=2),
+            )
+        ]
+    )
+    helper.cancel_restart.returns(  # type: ignore[attr-defined]
+        admin_pb2.RestartReleaseResponse(workers=[admin_pb2.Worker(index=2)])
+    )
+    client.force_login(member)
+
+    page = client.get("/sites/alice/blog/").text
+
+    assert "3 marked, 2 still to replace" in page
+    assert "Stop the restart" in page
+
+    response = client.post("/sites/alice/blog/restart/cancel/", follow=True)
+
+    assert "The restart is stopped; 1 worker was left as they were." in response.text
+    tape.where(label="HelperClient.cancel_restart").assert_once()
 
 
 def test_maintenance_is_turned_on_and_shown(

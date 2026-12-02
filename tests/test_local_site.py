@@ -1,6 +1,7 @@
 """The helper and the hub's deploys against a real Muru daemon, as a local site runs them."""
 
 import itertools
+import time
 import urllib.request
 from pathlib import Path
 
@@ -164,3 +165,26 @@ def test_a_registered_site_gets_the_hello_site_and_then_a_deploy_of_a_directory(
         ("r1", False),
     ]
     assert live.error == ""
+
+    # Each release carries where its code came from, as its deploy said.
+
+    assert live.releases[1].metadata["description"] == "The hello site"
+    assert live.releases[0].metadata["description"] == f"From {project}"
+
+    # A restart is one call; the daemon replaces the workers in turn and
+    # the release keeps serving.
+
+    assert services.restart(site).startswith("Restarting 1 worker of release r2")
+
+    deadline = time.monotonic() + 60
+
+    while time.monotonic() < deadline:
+        serving = next(release for release in services.live_site(site).releases if release.serving)
+
+        if not serving.HasField("restart"):
+            break
+
+        time.sleep(0.2)
+
+    assert not serving.HasField("restart")
+    assert fetch(running_site.url) == "mine None"

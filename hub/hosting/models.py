@@ -79,10 +79,11 @@ class Site(models.Model):
 class Deploy(models.Model):
     """One deploy of a source to a site, and the Muru release it made.
 
-    Muru's releases carry no commit or other word of where their code came
-    from (muruhq/muru#866; #36 here), so the hub keeps that here. A deploy
-    also records how far its job has got, so that a job run again goes on
-    from there.
+    It records what was asked for, its commit and description among it,
+    before there is a release to carry them, and how far its job has got,
+    so that a job run again goes on from there. The release Muru makes is
+    given the commit and description as its metadata, and the site's page
+    reads them from there.
     """
 
     class State(models.TextChoices):

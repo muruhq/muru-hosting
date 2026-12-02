@@ -77,12 +77,12 @@ def test_a_declared_command_runs_and_one_off_code_does_not() -> None:
     assert allowlist.refusal("RunCommand", both) is not None
 
 
-def test_debug_looks_and_restarts_but_does_not_inspect() -> None:
+def test_debug_looks_but_does_not_restart_or_inspect() -> None:
     def debug(op: str) -> bytes:
         return bytes(admin_pb2.DebugRequest(app="site", op=op).SerializeToString())
 
     assert allowlist.refusal("Debug", debug("stacks")) is None
-    assert allowlist.refusal("Debug", debug("restart")) is None
+    assert allowlist.refusal("Debug", debug("restart")) is not None
     assert allowlist.refusal("Debug", debug("inspect")) is not None
     assert allowlist.refusal("Debug", debug("memory")) is not None
 

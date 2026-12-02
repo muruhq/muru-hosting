@@ -66,8 +66,13 @@ serve` from an image built with `muructl build --deployment`.
 ## 2.3 Jobs
 
 Django's tasks framework (`django.tasks`) with the database backend from
-the `django-tasks-db` package, its `db_worker` command in a second
-Deployment of the same image, traced as section 14.3 describes.
+the `django-tasks-db` package. Its `db_worker` command is the hub
+project's `jobs` service, so Muru runs it with the same release, settings
+and secrets as the web workers and replaces it with them beside a
+development run or under a daemon. In Kubernetes the worker is a second
+Deployment of the same image, as Muru's Kubernetes guide runs a
+background worker, and the web Deployment runs no services
+(`MURU_SERVE_SERVICES=none`). Section 14.3 says how it is traced.
 
 - Creating a site, deploying a commit, adding a domain and removing a
   site are jobs.

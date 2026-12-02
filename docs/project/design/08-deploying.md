@@ -79,8 +79,13 @@ sequenceDiagram
 - GitHub credentials stay in the hub. The site pod needs no access to
   GitHub, and the code it receives has a known hash.
 
-- The release id is Muru's next `rN`. The commit, branch, author and link
-  are kept by the hub against the site and the id (section 11.2).
+- The release id is Muru's next `rN`. The deploy request gives the
+  release its metadata: the commit, the deploy's description and the
+  hub's id for the deploy, with the branch, author and link once deploys
+  come from GitHub. Muru keeps it with the release, so its own views show
+  where a release's code came from, and the site's page reads it from
+  the release. The hub's deploy record keeps what Muru does not: who
+  asked, and how far the job got.
 
 - The site's migrations are its own: a `before_fork` gate in its
   `[tool.muru.commands]` runs before any worker forks, and a failure
@@ -98,7 +103,7 @@ sequenceDiagram
 | Promote a held release, or one kept warm | `PromoteRelease` |
 | Start a canary of a held release | `StartRollout` with its steps, each step's hold and the requests a step needs before it is judged; the other gates keep Muru's defaults |
 | Control a canary | `PauseRollout`, `ResumeRollout`, `PromoteRollout`, `AbortRollout` |
-| Restart workers | `Debug` with the `restart` operation, once for each worker of the serving release, the hub waiting for each replacement to be ready before the next, since the admin API has no rolling restart of its own (muruhq/muru#871). The wait is inside the web request for now |
+| Restart workers | `RestartRelease` for the serving release, which returns once its workers are marked; the daemon replaces them one at a time within each group's surge and carries on without the hub. The site's page shows the release's `restart` (how many are marked and left) while it is under way, and `CancelRestart` stops it |
 | Maintenance page | `SetMaintenance` |
 | Declared commands | `ListCommands`, `RunCommand` with `detach`, then `TailCommandRun` streamed to the browser, and `StopCommandRun`. The hub runs only a command the serving release declares, with its declared inputs, and its audit entry shows a secret input as `***`. A run is shown only when the daemon's record of it is for the site's application |
 | Logs and events | `TailLogs` and `WatchEvents` streamed; `ListEvents` for history |

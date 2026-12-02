@@ -1,84 +1,49 @@
 """Generate the gRPC stubs from the pinned Muru release's admin.proto and the helper's own.
 
-The admin API's `.proto` file is fetched from Muru's repository at the tag
-of the `muructl` release pinned in pyproject.toml, since the published
-packages do not carry it (muruhq/muru#858; #28 here). It is kept in the stubs
-package beside the generated code, so that an upgrade of Muru shows what
-changed in the API.
+The admin API's `.proto` files are written out by the pinned `muructl`
+itself (`muructl proto export`), so they are always those of the release
+installed. They are kept in the stubs package beside the generated code, so
+that an upgrade of Muru shows what changed in the API.
 
-Usage: generate-stubs.py [--no-fetch]
+Usage: generate-stubs.py [--no-export]
 
-With --no-fetch, the stubs are generated from the admin.proto already in
+With --no-export, the stubs are generated from the admin.proto already in
 the repository, which must be the pinned release's.
 """
 
 from __future__ import annotations
 
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STUBS = ROOT / "packages" / "stubs"
 PROTO = STUBS / "proto"
 PACKAGE = STUBS / "src" / "muruhosting_stubs"
-ADMIN_PROTO = Path("muru/admin/v1/admin.proto")
 VERSION_FILE = PACKAGE / "MURU_VERSION"
 
-RAW = "https://raw.githubusercontent.com/muruhq/muru/{tag}/proto/{path}"
+# The muructl of the development environment, beside its interpreter, which
+# is the release pyproject.toml pins.
+
+MURUCTL = Path(sys.executable).parent / "muructl"
 
 
-def pinned_version() -> str:
-    """Read the `muructl` release pinned in pyproject.toml, as PyPI spells it."""
+def installed_version() -> str:
+    """Return the installed muructl's release, as PyPI spells it (0.1.0a39)."""
 
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    from importlib.metadata import version
 
-    for group in project["dependency-groups"].values():
-        for requirement in group:
-            match = (
-                re.fullmatch(r"muructl==(\S+)", requirement)
-                if isinstance(requirement, str)
-                else None
-            )
-
-            if match:
-                return match.group(1)
-
-    raise SystemExit("pyproject.toml pins no muructl release")
+    return version("muructl")
 
 
-def tag_of(version: str) -> str:
-    """Turn a PyPI version such as 0.1.0a34 into the release's tag, v0.1.0-alpha.34."""
+def export() -> None:
+    """Write the installed muructl's admin API `.proto` files into the stubs package."""
 
-    match = re.fullmatch(r"(\d+\.\d+\.\d+)(?:(a|b|rc)(\d+))?", version)
-
-    if match is None:
-        raise SystemExit(f"cannot work out the tag of muructl {version}")
-
-    release, phase, number = match.groups()
-
-    if phase is None:
-        return f"v{release}"
-
-    return f"v{release}-{ {'a': 'alpha', 'b': 'beta', 'rc': 'rc'}[phase] }.{number}"
-
-
-def fetch(version: str) -> None:
-    """Fetch the admin API's `.proto` file of a Muru release into the stubs package."""
-
-    url = RAW.format(tag=tag_of(version), path=ADMIN_PROTO)
-    target = PROTO / ADMIN_PROTO
-    target.parent.mkdir(parents=True, exist_ok=True)
-
-    with urllib.request.urlopen(url) as response:
-        target.write_bytes(response.read())
-
-    print(f"fetched {ADMIN_PROTO} from {url}")
+    subprocess.run([str(MURUCTL), "proto", "export", str(PROTO)], check=True)
+    print(f"exported the admin API's .proto files from {MURUCTL}")
 
 
 def generate() -> None:
@@ -115,12 +80,12 @@ def generate() -> None:
 
 
 def main(arguments: list[str]) -> None:
-    """Fetch the pinned release's admin.proto unless told not to, then generate."""
+    """Export the pinned release's admin.proto unless told not to, then generate."""
 
-    version = pinned_version()
+    version = installed_version()
 
-    if "--no-fetch" not in arguments:
-        fetch(version)
+    if "--no-export" not in arguments:
+        export()
 
     generate()
     VERSION_FILE.write_text(version + "\n")

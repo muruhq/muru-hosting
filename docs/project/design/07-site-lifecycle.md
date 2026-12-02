@@ -44,10 +44,11 @@ The hello site goes through the same upload and deploy path as a commit
 from GitHub (section 8.3), so every new site proves that path before its
 owner first pushes, and a broken pipeline shows at creation.
 
-Every deploy asks Muru for a release that takes nothing from the release
-before it (`fresh`): its settings come from its own source and from the
-hub alone. Otherwise a site's first release of its owner's code would
-inherit the hello site's settings.
+A release takes nothing from the release before it: its settings come
+from its own source and from what the hub's deploy request gives, so a
+site's first release of its owner's code has nothing of the hello site's
+settings. Muru keeps settings meant to last across releases on the
+application, which the hub does not set.
 
 The deploy job records how far it has got: the source's directory once
 uploaded, and the release's id, taken from `PlanDeploy`, before the

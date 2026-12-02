@@ -61,9 +61,9 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
 
     # A site being created is given its application's settings before its
     # first release: the data directory on the site's own directory, where
-    # it outlives the daemon's state (specification section 3.2). It is
-    # applied here because the daemon's own file does not take it
-    # (muruhq/muru#862; #32 here).
+    # it outlives the daemon's state (specification section 3.2). An
+    # application's table is applied through the admin API; the daemon's own
+    # configuration file refuses one.
 
     site = deploy.site
 
@@ -86,7 +86,9 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
 
     if not deploy.release:
         with wrapture.block("deploy:plan"):
-            plan = helper.plan_deploy(deploy.source_path, deploy.env, deploy.hold)
+            plan = helper.plan_deploy(
+                deploy.source_path, deploy.env, deploy.hold, release_metadata(deploy)
+            )
 
             if plan.refusals:
                 raise DeployFailed("; ".join(plan.refusals))
@@ -95,13 +97,30 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
 
     with wrapture.block("deploy:release"):
         if helper.release(deploy.release) is None:
-            helper.deploy(deploy.source_path, deploy.env, deploy.release, deploy.hold)
+            helper.deploy(
+                deploy.source_path,
+                deploy.env,
+                deploy.release,
+                deploy.hold,
+                release_metadata(deploy),
+            )
 
     with wrapture.block("deploy:wait"):
         release = helper.wait_release(deploy.release, RELEASE_TIMEOUT)
 
     if release.state != "ready":
         raise DeployFailed(release.message or f"The release is {release.state}.")
+
+
+def release_metadata(deploy: Deploy) -> dict[str, str]:
+    """Say where a deploy's code came from, for the daemon to keep with its release."""
+
+    metadata = {"description": deploy.description, "deploy": str(deploy.pk)}
+
+    if deploy.commit:
+        metadata["commit"] = deploy.commit
+
+    return {key: value for key, value in metadata.items() if value}
 
 
 def site_config(site: Site) -> str:

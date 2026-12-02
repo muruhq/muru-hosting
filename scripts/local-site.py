@@ -8,8 +8,8 @@ processes and directories of the developer's own:
 
 - the site directory, standing in for the pod's `site` claim;
 
-- the helper under `muructl run`, told the admin socket, the site
-  directory and its token.
+- the helper under `muructl run`, told the admin socket (where `muructl
+  daemon status` says it is), the site directory and its token.
 
 Usage: local-site.py up OWNER/NAME
        local-site.py down OWNER/NAME
@@ -94,6 +94,13 @@ class LocalSite:
             "--config",
             str(self.home / "muru.toml"),
         ]
+
+    def admin_socket(self) -> str:
+        """Ask muructl where this site's daemon has its admin socket, running or not."""
+
+        status = json.loads(muructl("daemon", "status", "--json", *self.daemon_flags()).stdout)
+
+        return str(status["socket"])
 
     def save(self) -> None:
         """Keep the site's ports and the helper's pid."""
@@ -186,7 +193,7 @@ def up(slug: str) -> None:
     # output in the site's log directory.
 
     environment = os.environ | {
-        "HELPER_ADMIN_SOCKET": str(site.run_dir / "admin.sock"),
+        "HELPER_ADMIN_SOCKET": site.admin_socket(),
         "HELPER_SITE_DIR": str(site.home / "site"),
         "HELPER_TOKEN_FILE": str(site.token_file),
     }
@@ -251,7 +258,7 @@ def down(slug: str) -> None:
         except ProcessLookupError:
             pass
 
-    if (site.run_dir / "admin.sock").exists():
+    if Path(site.admin_socket()).exists():
         muructl("daemon", "stop", "--shutdown", *site.daemon_flags())
 
     shutil.rmtree(site.run_dir, ignore_errors=True)

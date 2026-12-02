@@ -11,23 +11,26 @@ maintained.
 This section is the list of what the design takes from Muru, and of what
 Muru lacks. It is kept current: a gap found in the work is added here and
 filed in Muru's tracker in the same change, and an entry is updated when
-Muru closes it.
+Muru closes it. The pinned Muru release is 0.1.0a39.
 
 ## 11.1 Muru issues the design builds on
 
 | Muru issue | What it gives | Used in |
 | --- | --- | --- |
+| [muruhq/muru#871](https://github.com/muruhq/muru/issues/871) | a rolling restart as one admin API call, `RestartRelease` (in 0.1.0a37) | restarting a site's workers (section 8.4) |
+| [muruhq/muru#866](https://github.com/muruhq/muru/issues/866) | release metadata kept with each release (in 0.1.0a36) | where a release's code came from (section 8.3) |
+| [muruhq/muru#858](https://github.com/muruhq/muru/issues/858) | `muructl proto export`, the admin API's `.proto` files of the installed release (in 0.1.0a36) | the stubs (section 4.1) |
 | [muruhq/muru#146](https://github.com/muruhq/muru/issues/146) | the admin API over TCP with tokens and roles | stage 1: replaces the helper's proxy |
 | [muruhq/muru#148](https://github.com/muruhq/muru/issues/148) | the controller split from where the processes run | stage 1: the supervisor in the site's container |
 | [muruhq/muru#187](https://github.com/muruhq/muru/issues/187) | an admin API client and access model for applications | the shared access model, and a published client in place of this repository's stubs |
 | [muruhq/muru#549](https://github.com/muruhq/muru/issues/549) | a separate admin UI for production systems | this repository is one, for hosting |
 | [muruhq/muru#90](https://github.com/muruhq/muru/issues/90) | the audit log | the principal behind each change, beside the hub's own log |
-| [muruhq/muru#321](https://github.com/muruhq/muru/issues/321) | rollouts whose capacity follows traffic | canaries inside a site's memory limit |
+| [muruhq/muru#321](https://github.com/muruhq/muru/issues/321) | rollouts whose capacity follows traffic, `capacity = "shared"` on a canary (in 0.1.0a37; the hub does not ask for it yet, #47 here) | canaries inside a site's memory limit |
 | [muruhq/muru#133](https://github.com/muruhq/muru/issues/133) | ACME certificates in the edge | custom domains with TLS in the pod (section 9.2) |
-| [muruhq/muru#856](https://github.com/muruhq/muru/issues/856) | gRPC entry points traced, joining the caller's trace | the helper's RPCs in the hub's traces (section 14.5) |
+| [muruhq/muru#856](https://github.com/muruhq/muru/issues/856) | gRPC entry points traced, joining the caller's trace (in 0.1.0a38) | the helper's RPCs in the hub's traces, once the helper is traced (section 14.5) |
 | [muruhq/muru#857](https://github.com/muruhq/muru/issues/857) | admin API calls joining the caller's trace, with the controller's work as spans | a deploy's trace through the daemon (section 14.5) |
-| [muruhq/muru#488](https://github.com/muruhq/muru/issues/488), [muruhq/muru#490](https://github.com/muruhq/muru/issues/490) | application services: a project's long-running processes, run with its release, and under `muructl run` | the jobs worker run and traced by Muru (section 14.3) |
-| [muruhq/muru#869](https://github.com/muruhq/muru/issues/869) | on macOS, a worker surviving its first proxy lookup when the host imported `grpc` | a traced helper on a laptop (section 14.5) |
+| [muruhq/muru#488](https://github.com/muruhq/muru/issues/488), [muruhq/muru#490](https://github.com/muruhq/muru/issues/490) | application services: a project's long-running processes, run with its release, and under `muructl run` (in 0.1.0a38) | the jobs worker as the hub's `jobs` service (sections 2.3 and 14.3) |
+| [muruhq/muru#869](https://github.com/muruhq/muru/issues/869) | on macOS, a worker surviving its first proxy lookup when the host imported `grpc`; documented in 0.1.0a39, not fixed | a traced helper on a laptop (section 14.5) |
 | [muruhq/muru#639](https://github.com/muruhq/muru/issues/639) | the edge forwarding W3C trace context | a page's trace starting at the edge |
 | [muruhq/muru#135](https://github.com/muruhq/muru/issues/135) | edge spans, deploys and rollouts exported over OTLP | the edge's and the controller's time in a trace |
 | [muruhq/muru#136](https://github.com/muruhq/muru/issues/136), [muruhq/muru#137](https://github.com/muruhq/muru/issues/137) | Muru's metrics and events over OTLP | metrics and events beside the traces, and for hosted sites (section 14.6) |
@@ -39,18 +42,25 @@ the code works around also has an issue in this repository with the
 `workaround` label, which says where the workaround is and what to change
 once Muru closes the gap.
 
+Items 2, 3, 7 to 11, 14 and 15 are closed, and say what replaced them;
+their numbers are kept, since issues here name them.
+
 1. **Deploying from an uploaded archive through the admin API.** `Deploy`
    takes a directory on the node, so a remote caller has no way to give a
    release its code. The helper's `Sources` service stands in (section
    4.3). [muruhq/muru#865](https://github.com/muruhq/muru/issues/865).
 
-2. **Release metadata.** `DeployRequest` and `Release` carry no commit,
-   branch, author or link, so Muru's own views show only `rN` for a
-   release the hub knows came from a commit. The hub keeps them.
+2. **Release metadata.** Closed: `DeployRequest` and `Release` carry
+   `metadata`, which the hub fills from its deploy (section 8.3).
    [muruhq/muru#866](https://github.com/muruhq/muru/issues/866).
 
-3. **The admin socket's path is not given to releases.** The helper is
-   told it in its settings.
+3. **The admin socket's path is not given to releases.** Closed in the
+   documentation: `muructl daemon status --json`, given a daemon's
+   location flags, says where its socket is, which the script for a
+   local site uses. The helper keeps the path as a setting by design,
+   since it runs beside the daemon, not under it, and in a pod the path
+   is where its container mounts the run directory (section 15.3).
+   Giving a release the path is left to muruhq/muru#187.
    [muruhq/muru#867](https://github.com/muruhq/muru/issues/867).
 
 4. **No idempotency keys on changing calls,** which Muru's own design
@@ -66,31 +76,31 @@ once Muru closes the gap.
    volumes and a non-root daemon. Muru's Kubernetes guide covers `muructl
    serve` alone.
 
-7. **The `.proto` files of a release are not published.** The `muructl`
-   wheel holds only the binary, so a client has to take `admin.proto`
-   from the repository at the release's tag
-   ([muruhq/muru#858](https://github.com/muruhq/muru/issues/858)).
+7. **The `.proto` files of a release are not published.** Closed:
+   `muructl proto export` writes them out, `just stubs` takes them from
+   the pinned `muructl`, and a test checks them with `muructl proto
+   status` ([muruhq/muru#858](https://github.com/muruhq/muru/issues/858)).
 
 8. **A project's command run on its own ignores the run table's
-   `data_dir`,** so `muructl command run migrate` with no development run
-   up migrates another database than the one the run serves
-   ([muruhq/muru#859](https://github.com/muruhq/muru/issues/859)). The
-   `just migrate` recipe runs `manage.py migrate` itself.
+   `data_dir`.** Closed: `just migrate` runs the declared command
+   ([muruhq/muru#859](https://github.com/muruhq/muru/issues/859)).
 
-9. **The run table does not take `tracing`,** so a project cannot commit
-   "traced in every development run, and nowhere else"
-   ([muruhq/muru#860](https://github.com/muruhq/muru/issues/860)). The
-   hub turns tracing on for every mode (section 14.1).
+9. **The run table does not take `tracing` or `import_report`.**
+   `tracing` is closed: the hub's run table turns it on (section 14.1,
+   [muruhq/muru#860](https://github.com/muruhq/muru/issues/860)). The run
+   table still refuses `import_report`, which the hub turns on for every
+   mode (section 14.7,
+   [muruhq/muru#1144](https://github.com/muruhq/muru/issues/1144)).
 
 10. **A deploy takes the previous release's static entries when its source
-    has none,** pointing into the previous release's source directory
-    ([muruhq/muru#861](https://github.com/muruhq/muru/issues/861)). The
-    hub deploys every release `fresh` (section 7.1).
+    has none.** Closed: a release takes nothing from the one before it,
+    and `fresh` is gone (section 7.1,
+    [muruhq/muru#861](https://github.com/muruhq/muru/issues/861)).
 
 11. **The daemon's configuration file accepts an application's table and
-    ignores it,** `data_dir` included
-    ([muruhq/muru#862](https://github.com/muruhq/muru/issues/862)). The
-    hub applies the table with `ApplyConfig` (section 3.2).
+    ignores it.** Closed: the daemon's file refuses one, and applying the
+    table with `ApplyConfig`, as the hub does, is the way (section 3.2,
+    [muruhq/muru#862](https://github.com/muruhq/muru/issues/862)).
 
 12. **A grpcio client on the admin socket is reset unless it sets an
     authority**
@@ -102,16 +112,15 @@ once Muru closes the gap.
     the helper has no health service and the hub asks `GetStatus`
     (section 4.4).
 
-14. **`ListEvents` cannot be asked for the newest events**
-    ([muruhq/muru#870](https://github.com/muruhq/muru/issues/870)): it
-    lists from a sequence number forwards, so a site's page reads every
-    kept event to show the last thirty.
+14. **`ListEvents` cannot be asked for the newest events.** Closed:
+    `ListEventsRequest` and `WatchEventsRequest` take `last`, which the
+    site's page uses
+    ([muruhq/muru#870](https://github.com/muruhq/muru/issues/870), done
+    by muruhq/muru#1119).
 
-15. **A rolling restart is not one call**
-    ([muruhq/muru#871](https://github.com/muruhq/muru/issues/871)).
-    `Debug` with `restart` replaces one worker and returns before the
-    replacement serves; the turns of `muructl restart --all` are taken by
-    `muructl`. The hub takes them itself (section 8.4).
+15. **A rolling restart is not one call.** Closed: the hub calls
+    `RestartRelease` (section 8.4,
+    [muruhq/muru#871](https://github.com/muruhq/muru/issues/871)).
 
 ## 11.3 Needed for stage 1
 

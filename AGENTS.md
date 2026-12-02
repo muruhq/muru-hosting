@@ -49,11 +49,12 @@ for a proof of concept that uses Muru rather than being it.
   to go around it.
 
 - The admin API's Python stubs are generated from the `.proto` files of
-  the pinned Muru release, never edited by hand. Muru is in alpha with no
-  compatibility promise between releases, so upgrading Muru is a change
-  of its own: bump the pin, regenerate the stubs (`just stubs`, then
-  `just skill`), fix what breaks and note in the commit what changed. A
-  test fails while the stubs are not those of the pinned release.
+  the pinned Muru release, which `muructl proto export` writes out, never
+  edited by hand. Muru is in alpha with no compatibility promise between
+  releases, so upgrading Muru is a change of its own: bump the pin,
+  regenerate the stubs (`just stubs`, then `just skill`), fix what breaks
+  and note in the commit what changed. A test fails while the stubs are
+  not those of the pinned release.
 
 - When the work shows Muru lacks something muru-hosting needs, open an
   issue in [muruhq/muru](https://github.com/muruhq/muru/issues) in the
@@ -275,15 +276,16 @@ the pre-commit hook, and inserts the missing blank lines with `--fix`.
 | `just bootstrap` | Create the development environment and install the git hooks |
 | `just lint` | ruff, mypy and the repository text checks |
 | `just test` | The hub's tests, on SQLite unless `DATABASE_URL` names Postgres |
-| `just hub ARGS` | Run the hub under Muru at http://127.0.0.1:9080/ with local sign-in, migrating its database first; arguments go to `muructl run`, as in `just hub --open` |
-| `just dev ARGS` | Run the hub and its jobs worker together, which a deploy from a site's page needs; arguments go to `muructl run` |
-| `just worker` | Run the hub's jobs worker beside `just hub` |
+| `just dev ARGS` | Run the hub under Muru at http://127.0.0.1:9080/ with local sign-in and its jobs worker, a service Muru runs beside it, migrating its database first; arguments go to `muructl run`, as in `just dev --open` |
+| `just hub ARGS` | The same without the jobs worker, so nothing is deployed |
+| `just worker` | Run the hub's jobs worker on its own, beside `just hub` |
+| `just migrate` | Apply the hub's migrations with its declared `migrate` command |
 | `just manage ARGS` | A `manage.py` command with the development settings, such as `just manage createsuperuser` |
 | `just site-up OWNER/NAME` | Start a site on this machine (its own Muru daemon and the site helper) and register it with the hub, which deploys the hello site to it once `just worker` runs |
 | `just site-down OWNER/NAME` | Forget a site on this machine, stop its daemon and helper and remove its directories |
 | `just deploy OWNER/NAME PATH` | Deploy a directory to a site |
 | `just viewer` | Run otel-desktop-viewer, which receives the hub's traces at localhost:4318 and shows them at http://localhost:8000/ |
-| `just stubs` | Regenerate the gRPC stubs from the pinned Muru release's `admin.proto` |
+| `just stubs` | Regenerate the gRPC stubs from the `admin.proto` the pinned `muructl` writes out (`muructl proto export`) |
 | `just docs` | Build the documentation from nothing, with warnings as errors |
 | `just docs-serve` | Build the documentation and serve it with live reload |
 | `just skill` | Install or update the Muru skill for coding agents from the pinned `muructl` |

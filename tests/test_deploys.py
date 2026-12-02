@@ -51,6 +51,11 @@ def test_the_job_takes_a_deploy_through_its_steps(
         document='[app.site]\ndata_dir = "/srv/site/data"\n'
     ).assert_once()
 
+    deploy = Deploy.objects.get()
+    tape.where(label="HelperClient.deploy").with_args(
+        metadata={"description": "The hello site", "deploy": str(deploy.pk)}
+    ).assert_once()
+
 
 def test_a_release_that_fails_to_start_fails_the_site(
     member: User, helper: HelperClient, django_capture_on_commit_callbacks: object
@@ -131,12 +136,18 @@ def test_a_job_run_again_does_not_make_a_second_release(
     tape.where(label="HelperClient.wait_release").assert_once()
 
 
-def test_the_site_page_shows_releases_with_what_the_hub_knows_of_them(
+def test_the_site_page_shows_releases_with_where_their_code_came_from(
     client: Client, site: Site, helper: HelperClient, member: User
 ) -> None:
     helper.releases.returns(  # type: ignore[attr-defined]
         [
-            admin_pb2.Release(id="r1", state="ready", serving=True, created_unix_ms=1795326180639),
+            admin_pb2.Release(
+                id="r1",
+                state="ready",
+                serving=True,
+                created_unix_ms=1795326180639,
+                metadata={"description": "The hello site", "commit": "0123456789abcdef"},
+            ),
             admin_pb2.Release(id="r0", state="stopped", created_unix_ms=1795326180000),
         ]
     )
@@ -146,7 +157,8 @@ def test_the_site_page_shows_releases_with_what_the_hub_knows_of_them(
 
     assert 'r1 <span class="tag">serving</span>' in page
     assert "The hello site" in page
-    assert "Not deployed by the hub" in page
+    assert "<code>0123456789ab</code>" in page
+    assert "No description" in page
     assert "0.1.0-test" in page
 
 

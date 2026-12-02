@@ -39,7 +39,15 @@ work on the helper and the hub.
 ## 15.2 The hub on a laptop
 
 - The hub runs with `muructl run` from the checkout, and the jobs worker
-  beside it as `manage.py db_worker`, untraced for now (section 14.3).
+  beside it as the project's `jobs` service, which the run starts, stops
+  and restarts with each reload, untraced for now (section 14.3).
+  `just dev` runs the two; `just hub` runs the hub alone, with
+  `--no-services`.
+
+- **Migrations** run through the hub's declared `migrate` command,
+  `muructl command run migrate`, which with no run up uses the run
+  table's data directory as the run does. `just hub` and `just dev` run
+  it first.
 
 - **SQLite by default.** With no `DATABASE_URL` in the environment, the
   hub uses SQLite in `MURU_DATA_DIR`, which `muructl run` gives every
@@ -50,8 +58,8 @@ work on the helper and the hub.
 - **The data directory is in the checkout.** The hub's run table sets
   `data_dir` to the ignored `.muru-hosting/hub/`, and the settings fall
   back to the same directory when `MURU_DATA_DIR` is unset, so
-  `manage.py` and the jobs worker, which do not run under Muru, open the
-  database the run serves.
+  `manage.py` run on its own, without Muru, opens the database the run
+  serves.
 
 - **Settings come from the environment:** `HUB_DEBUG`, `HUB_SECRET_KEY`
   (required unless `HUB_DEBUG` is on), `HUB_ALLOWED_HOSTS`, `HUB_SIGN_IN`
@@ -86,8 +94,8 @@ directories on the developer's machine, run as the developer's own user.
   `--log-dir` and `--config`, so it never touches the developer's own
   daemon or another site's. Its configuration file is written from the
   same template as a pod's ConfigMap (section 3.2), with a listener on a
-  port of the site's own on 127.0.0.1 and the site's data directory
-  beneath the site directory below.
+  port of the site's own on 127.0.0.1. The hub applies the site's data
+  directory, beneath the site directory below, as it does for a pod.
 
 - **The site directory:** a directory per site in the checkout's
   ignored `.muru-hosting/sites/OWNER-NAME/`, standing in for the `site`
@@ -97,7 +105,10 @@ directories on the developer's machine, run as the developer's own user.
 
 - **The helper:** the helper's project under `muructl run`, with the
   admin socket's path, the site directory, its listening address and its
-  token in its settings, all of which a pod gives it too. It listens on
+  token in its settings, all of which a pod gives it too. The script
+  takes the socket's path from `muructl daemon status --json`, given the
+  daemon's location flags; a pod's manifest names it from where the
+  helper's container mounts the daemon's run directory (section 3.1). It listens on
   127.0.0.1 without TLS, which is a setting; the token is still required.
 
 - **Starting and registering:** `just site-up OWNER/NAME` starts a site's
@@ -113,9 +124,9 @@ directories on the developer's machine, run as the developer's own user.
   127.0.0.1 when the site is first started, kept with the helper's pid in
   the site's directory, so a site keeps its address across restarts.
 
-- **The jobs worker** carries out the deploy, so `just worker` runs
-  beside `just hub` for a new site to get its hello site. `just dev`
-  runs the two together.
+- **The jobs worker** carries out the deploy, so the hub runs with it
+  (`just dev`) for a new site to get its hello site. `just worker` runs
+  it on its own beside `just hub`.
 
 - **Deploying a directory from a site's page** is offered only with
   local sign-in, which stands for a developer's machine: the directory
@@ -129,9 +140,8 @@ directories on the developer's machine, run as the developer's own user.
 
 - **Tracing:** the hub exports to the viewer on the laptop (section
   14.4). The jobs worker and the helpers are to export there too, so that
-  one viewer shows a webhook, its job and the helper's calls together,
-  once Muru runs the worker (muruhq/muru#488) and gives the helper's RPCs
-  spans (muruhq/muru#856).
+  one viewer shows a webhook, its job and the helper's calls together;
+  section 14 says what is left before they do.
 
 The same arrangement runs on Linux, which lets CI test the helper
 against a real daemon with no cluster: the test suite starts a daemon

@@ -19,7 +19,7 @@ dir = "static"
 
 [tool.muru.commands.sign]
 description = "Sign the guestbook from the command line"
-run = ["python", "-m", "guestbook", "sign", "{name}", "{message}"]
+run = ["python", "-m", "guestbook", "sign", "${input:name}", "${input:message}"]
 timeout = "1m"
 inputs.name = { required = true, description = "Who is signing" }
 inputs.message = { default = "Hello from a command", description = "What they say" }

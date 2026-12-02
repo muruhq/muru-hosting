@@ -8,7 +8,6 @@ the same way (section 14.2).
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -279,66 +278,43 @@ def promote(site: Site, release: str, actor: User | None = None) -> str:
     return _operate(site, actor, "promote", release, call)
 
 
-# How long a restarted worker's replacement gets to serve before the restart
-# gives up on the rest, and how often it is looked at.
-
-RESTART_WAIT = 60.0
-RESTART_POLL = 0.25
-
-
 @observed(label="sites.restart")
 def restart(site: Site, actor: User | None = None) -> str:
     """Restart the workers of a site's serving release, one at a time so capacity holds.
 
-    The admin API restarts one worker per call, so the turn-taking is done
-    here: each worker is replaced, and the next waits until that replacement
-    serves (muruhq/muru#871; #39 here).
+    The daemon takes the turns and carries on after the call returns, so the
+    request does not wait for the workers; the site's page shows how far
+    the restart has got.
     """
 
     def call(helper: HelperClient) -> str:
         app = helper.app()
-        release = helper.release(app.current_release) if app and app.current_release else None
 
-        if release is None:
+        if app is None or not app.current_release:
             return "No release is serving, so there is nothing to restart."
 
-        workers = [(worker.group, worker.index) for worker in release.workers]
+        marked = helper.restart(app.current_release)
+        plural = "" if len(marked.workers) == 1 else "s"
 
-        for done, (group, index) in enumerate(workers):
-            answer = helper.restart_worker(release.id, group, index)
-
-            if not answer.ok:
-                return (
-                    f"Restarted {done} of {len(workers)} workers, then one refused: {answer.error}"
-                )
-
-            if not _wait_for_workers(helper, release.id):
-                return (
-                    f"Restarted {done + 1} of {len(workers)} workers; its replacement was "
-                    "not serving in time, so the rest were left as they were."
-                )
-
-        plural = "" if len(workers) == 1 else "s"
-
-        return f"Restarted {len(workers)} worker{plural} of release {release.id}."
+        return (
+            f"Restarting {len(marked.workers)} worker{plural} of release {marked.release}, "
+            "one at a time."
+        )
 
     return _operate(site, actor, "restart", "", call)
 
 
-def _wait_for_workers(helper: HelperClient, release: str) -> bool:
-    """Wait until every worker of a release is ready, and say whether they were in time."""
+@observed(label="sites.cancel_restart")
+def cancel_restart(site: Site, actor: User | None = None) -> str:
+    """Stop a restart of a site's workers, leaving those not yet replaced as they are."""
 
-    deadline = time.monotonic() + RESTART_WAIT
+    def call(helper: HelperClient) -> str:
+        left = len(helper.cancel_restart().workers)
+        were = "1 worker was" if left == 1 else f"{left} workers were"
 
-    while time.monotonic() < deadline:
-        found = helper.release(release)
+        return f"The restart is stopped; {were} left as they were."
 
-        if found is not None and all(worker.state == "ready" for worker in found.workers):
-            return True
-
-        time.sleep(RESTART_POLL)
-
-    return False
+    return _operate(site, actor, "cancel-restart", "", call)
 
 
 @observed(label="sites.set_maintenance")

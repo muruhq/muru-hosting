@@ -26,33 +26,21 @@ lint:
 test *args:
     uv run pytest {{args}}
 
-# Run the hub under Muru at http://127.0.0.1:9080/, migrating its database first; arguments go to muructl run, as in `just hub --open`
+# Run the hub under Muru at http://127.0.0.1:9080/ without its jobs worker, migrating its database first; arguments go to muructl run, as in `just hub --open`
 hub *args: migrate
-    {{dev}} uv run muructl run {{args}}
+    {{dev}} uv run muructl run --no-services {{args}}
 
-# The worker is stopped when the hub stops, however that comes about. It is
-# sent the signal itself, not its process group, so that a caller of this
-# recipe is left alone.
-#
-# Run the hub and its jobs worker together, stopping both with Ctrl-C; arguments go to muructl run, as in `just dev --open`
+# Run the hub with its jobs worker, a service Muru runs beside it, which a deploy from a site's page needs; arguments go to muructl run, as in `just dev --open`
 dev *args: migrate
-    #!/usr/bin/env sh
-    {{dev}} uv run python manage.py db_worker &
-    worker=$!
-    trap 'kill $worker 2>/dev/null' EXIT
     {{dev}} uv run muructl run {{args}}
 
-# Run the hub's jobs worker beside `just hub`
+# Run the hub's jobs worker on its own, beside `just hub`
 worker:
     {{dev}} uv run python manage.py db_worker
 
-# This runs manage.py itself, not the declared command (`muructl command run
-# migrate`), which on its own uses another data directory than the run:
-# muruhq/muru#859; #29 here.
-#
-# Apply the hub's database migrations to the development database
+# Apply the hub's database migrations to the development database, with the hub's declared migrate command
 migrate:
-    {{dev}} uv run python manage.py migrate --noinput
+    {{dev}} uv run muructl command run migrate
 
 # Start a site on this machine (its own Muru daemon and the site helper) and register it with the hub, as OWNER/NAME
 site-up site:
@@ -71,7 +59,7 @@ deploy site path:
 viewer:
     otel-desktop-viewer
 
-# Regenerate the gRPC stubs from the pinned Muru release's admin.proto
+# Regenerate the gRPC stubs from the admin.proto the pinned muructl writes out
 stubs:
     uv run python scripts/generate-stubs.py
 

@@ -1,5 +1,7 @@
 """The hub's settings as the environment gives them."""
 
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -43,6 +45,18 @@ def test_the_stubs_are_those_of_the_pinned_muru() -> None:
     ]
 
     assert pins == [muruhosting_stubs.MURU_VERSION], "run `just stubs` after upgrading Muru"
+
+
+def test_the_admin_proto_is_the_installed_muructls() -> None:
+    muructl = Path(sys.executable).parent / "muructl"
+    status = subprocess.run(
+        [str(muructl), "proto", "status", str(ROOT / "packages" / "stubs" / "proto")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert status.returncode == 0, f"run `just stubs`: {status.stderr}"
 
 
 def test_each_example_is_a_project_a_site_can_build() -> None:

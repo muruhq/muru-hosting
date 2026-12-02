@@ -142,14 +142,11 @@ class SiteFeed:
             after = 0
 
             try:
-                # Every kept event is read to send the newest
-                # (muruhq/muru#870; #38 here).
-
                 listed = await stub.ListEvents(
-                    admin_pb2.ListEventsRequest(), metadata=self._metadata
+                    admin_pb2.ListEventsRequest(last=EVENTS), metadata=self._metadata
                 )
 
-                for event in listed.events[-EVENTS:]:
+                for event in listed.events:
                     await self._queue.put(sse("event", event_json(event)))
 
                 if listed.events:

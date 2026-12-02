@@ -25,15 +25,16 @@ streams included, and the answer is returned unchanged.
 - The proxy is generic over the service's descriptor, so a new Muru call
   needs only an allowlist entry.
 
-- The stubs come from the `.proto` files of the pinned Muru release.
+- The stubs come from the `.proto` files of the pinned Muru release,
+  which its `muructl proto export` writes out.
 
 ## 4.2 The allowlist
 
 | Kind | Calls |
 | --- | --- |
 | Reading | GetStatus, Probe, ListProcesses, ListApps, GetApp, GetAppData, ListReleases, GetRelease, WaitRelease, ListRollouts, GetRollout, GetScaleStatus, ApplicationUrls, ListEvents, WatchEvents, ListHosts, ListRoutes, ListUpstreams, DiffConfig, ExportConfig, TailLogs, ListLogs, GetMetrics, ListWebSockets, ListOverlays, PreviewOverlay, ListCommands, ListCommandRuns, GetCommandRun, TailCommandRun, ListConditions |
-| Changing | PlanDeploy, Deploy, Rollback, DrainRelease, PromoteRelease, PruneReleases, RemoveRelease, StartRollout, PauseRollout, ResumeRollout, PromoteRollout, AbortRollout, SetScale, SetMaintenance, ControlOverlay, ApplyConfig, RunCommand for declared commands only, StopCommandRun, Debug for status, stacks, tasks and restart only |
-| Refused | Shutdown, UpgradeDaemon, ReloadConfig, RemoveApp, DashboardLogin, cache and log file maintenance, the development request records, RunCommand with `argv` (one-off code), Debug inspect and memory, and any call not listed above |
+| Changing | PlanDeploy, Deploy, Rollback, DrainRelease, PromoteRelease, PruneReleases, RemoveRelease, StartRollout, PauseRollout, ResumeRollout, PromoteRollout, AbortRollout, SetScale, SetMaintenance, ControlOverlay, ApplyConfig, RunCommand for declared commands only, StopCommandRun, RestartRelease, CancelRestart, Debug for status, stacks and tasks only |
+| Refused | Shutdown, UpgradeDaemon, ReloadConfig, RemoveApp, DashboardLogin, cache and log file maintenance, the development request records, RunCommand with `argv` (one-off code), Debug restart (one worker; RestartRelease is the hub's restart), inspect and memory, and any call not listed above |
 
 A refused call is answered `PERMISSION_DENIED` with the reason, and never
 reaches the daemon. A call a later Muru release adds is refused until it

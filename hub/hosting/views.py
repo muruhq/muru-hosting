@@ -14,7 +14,7 @@ from django.views.decorators.http import require_POST
 
 from hub.accounts.models import User
 from hub.hosting import live, services
-from hub.hosting.models import Deploy, Site
+from hub.hosting.models import Site
 
 # The states of a release that traffic can be moved to: started and held,
 # or kept warm after it stopped serving.
@@ -59,7 +59,9 @@ def _site_context(request: HttpRequest, found: Site, feed: bool = True) -> dict[
     assert isinstance(request.user, User)
     live = services.live_site(found, feed=feed)
     deploys = list(found.deploys.all()[:20])
-    by_release: dict[str, Deploy] = {deploy.release: deploy for deploy in deploys if deploy.release}
+
+    # Where a release's code came from is what its deploy recorded with it,
+    # whoever made it.
 
     releases = [
         {
@@ -68,11 +70,15 @@ def _site_context(request: HttpRequest, found: Site, feed: bool = True) -> dict[
             "serving": release.serving,
             "message": release.message,
             "created": _time(release.created_unix_ms),
-            "deploy": by_release.get(release.id),
+            "description": release.metadata.get("description", ""),
+            "commit": release.metadata.get("commit", ""),
             "promotable": not release.serving and release.state in PROMOTABLE,
         }
         for release in live.releases
     ]
+
+    serving = next((release for release in live.releases if release.serving), None)
+    restart = serving.restart if serving is not None and serving.HasField("restart") else None
 
     events = [
         {
@@ -112,7 +118,8 @@ def _site_context(request: HttpRequest, found: Site, feed: bool = True) -> dict[
         "audit": list(found.audit_entries.select_related("actor")[:20]),
         "may_operate": services.may_operate(request.user, found),
         "deploy_from_disk": settings.HUB_DEPLOY_FROM_DISK,
-        "busy": any(deploy.finished_at is None for deploy in deploys),
+        "restart": restart,
+        "busy": restart is not None or any(deploy.finished_at is None for deploy in deploys),
     }
 
 
@@ -257,6 +264,13 @@ def restart(request: HttpRequest, owner: str, name: str) -> HttpResponse:
     """Restart the serving release's workers."""
 
     return _act(request, owner, name, services.restart)
+
+
+@require_POST
+def cancel_restart(request: HttpRequest, owner: str, name: str) -> HttpResponse:
+    """Stop a restart of the serving release's workers that is under way."""
+
+    return _act(request, owner, name, services.cancel_restart)
 
 
 @require_POST

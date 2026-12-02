@@ -1,5 +1,6 @@
 """Fixtures and markers shared by the hub's tests."""
 
+import json
 import os
 import shutil
 import socket
@@ -163,12 +164,18 @@ def running_site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RunningSi
     ]  # fmt: skip
 
     subprocess.run(["muructl", "daemon", "start", *flags], check=True, capture_output=True)
+    status = subprocess.run(
+        ["muructl", "daemon", "status", "--json", *flags],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
 
     helper = subprocess.Popen(
         ["muructl", "run", str(ROOT / "helper"), "--port", str(helper_port)],
         env=os.environ
         | {
-            "HELPER_ADMIN_SOCKET": str(run_dir / "admin.sock"),
+            "HELPER_ADMIN_SOCKET": json.loads(status.stdout)["socket"],
             "HELPER_SITE_DIR": str(site_dir),
             "HELPER_TOKEN": token,
         },

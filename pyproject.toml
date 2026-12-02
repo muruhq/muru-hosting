@@ -30,7 +30,7 @@ dev = [
     "ruff>=0.9",
     "types-docutils>=0.21",
     # The Muru release the stubs, the MCP server and the skill come from.
-    "muructl==0.1.0a34",
+    "muructl==0.1.0a39",
     "pytest>=9.2.0",
     "pytest-django>=4.14.0",
     "django-stubs>=6.1.2",
@@ -61,30 +61,28 @@ entrypoint = "hub.wsgi:application"
 handoff = "asgi"
 
 # The import report records what each import cost as the hub loads, for
-# `muructl debug imports`. Like tracing below, it is wanted for development
-# runs alone, and is here for every mode only because the run table cannot
-# carry it (muruhq/muru#860; #30 here). It adds to every load, a reload included.
+# `muructl debug imports`. It is wanted for development runs alone, and is
+# here for every mode only because the run table cannot carry it
+# (muruhq/muru#1144; #30 here). It adds to every load, a reload included.
 import_report = true
 
 # Deferred imports, through unwrapt: a module names the imports to defer in
 # its own `__lazy_modules__`, and a `[tool.unwrapt.lazy_modules]` table in
 # this file names them for code that is not the hub's. The import report
-# says which are worth deferring.
+# says which are worth deferring. It changes how the hub loads, so it is the
+# application's setting in every mode, not a development one.
 lazy_imports = true
 
-# Tracing is wanted for every development run, where the debug toolbar shows
-# each request's tree and queries, and elsewhere only where something
-# receives the traces. The run table cannot say that (muruhq/muru#860; #30 here), so
-# it is on here, for every mode; move it to [tool.muru.run] when it can.
-
-[tool.muru.tracing]
-config = "tracing/wrapture.toml"
-
-# A development run keeps the hub's data in the checkout, where commands run
-# without Muru (`manage.py`, the jobs worker) find the same database.
+# A development run keeps the hub's data in the checkout, where `manage.py`
+# run without Muru finds the same database as the run, its jobs worker and
+# its declared commands.
 
 # The ports keep clear of Muru's defaults (8080, 8081 and 8443), which a
 # developer's own daemon or another run is likely to hold.
+
+# Tracing is on for every development run, where the debug toolbar shows
+# each request's tree and queries, and off elsewhere unless a deployment
+# turns it on with a receiver for the traces (specification section 14.1).
 
 [tool.muru.run]
 port = 9080
@@ -93,6 +91,19 @@ dashboard = "127.0.0.1:9081"
 toolbar = true
 data_dir = ".muru-hosting/hub"
 reload_include = ["**/*.html", "**/*.css"]
+tracing = { config = "tracing/wrapture.toml" }
+
+# The jobs worker runs the hub's background tasks, deploys among them
+# (specification section 2.3). It is a service of the project, so it runs
+# the same release as the web workers and is replaced with them: beside a
+# development run, and beside the hub under the daemon or `muructl serve`.
+# Muru restarts it when a reload starts a new release, so Django's own
+# reloader is off.
+
+[tool.muru.services.jobs]
+description = "The hub's jobs worker"
+command = ["python", "manage.py", "db_worker", "--no-reload"]
+stop_timeout = "30s"
 
 [tool.muru.commands.migrate]
 description = "Apply the hub's database migrations"

@@ -65,16 +65,19 @@ CHANGING = frozenset(
         "ApplyConfig",
         "RunCommand",
         "StopCommandRun",
+        "RestartRelease",
+        "CancelRestart",
         "Debug",
     }
 )
 
 ALLOWED = READING | CHANGING
 
-# The debug operations that look at, or restart, workers. The others run
-# code in a worker (inspect) or dump its memory.
+# The debug operations that look at workers. The others restart one worker
+# (RestartRelease is the hub's way to restart), run code in a worker
+# (inspect) or dump its memory.
 
-DEBUG_OPERATIONS = frozenset({"status", "stacks", "tasks", "restart"})
+DEBUG_OPERATIONS = frozenset({"status", "stacks", "tasks"})
 
 
 def refusal(method: str, request: bytes) -> str | None:

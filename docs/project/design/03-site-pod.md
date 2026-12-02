@@ -80,7 +80,8 @@ What concerns the site's application is applied by the hub with
 
 - the application's table, with `data_dir = '/srv/site/data'`, so the
   data directory is on the claim that stage 1 shares. The daemon's own
-  file does not take an application's table (muruhq/muru#862);
+  file refuses an application's table: the daemon's configuration and
+  what is deployed to it are separate files in Muru;
 
 - hosts and routes, since they change with a site's domains.
 

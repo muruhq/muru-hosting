@@ -121,13 +121,17 @@ class HelperClient:
 
     @observed(label="helper.plan_deploy", category="external", capture="none")
     def plan_deploy(
-        self, source_path: str, env: dict[str, str], hold: bool = False
+        self,
+        source_path: str,
+        env: dict[str, str],
+        hold: bool = False,
+        metadata: dict[str, str] | None = None,
     ) -> admin_pb2.DeployPlan:
         """Ask the daemon what a deploy of a source would make, changing nothing."""
 
         try:
             plan: admin_pb2.DeployPlan = self._admin.PlanDeploy(
-                self._deploy_request(source_path, env, hold),
+                self._deploy_request(source_path, env, hold, metadata),
                 metadata=self._metadata,
                 timeout=TIMEOUT,
             )
@@ -138,14 +142,21 @@ class HelperClient:
 
     @observed(label="helper.deploy", category="external", capture="none")
     def deploy(
-        self, source_path: str, env: dict[str, str], release: str, hold: bool = False
+        self,
+        source_path: str,
+        env: dict[str, str],
+        release: str,
+        hold: bool = False,
+        metadata: dict[str, str] | None = None,
     ) -> admin_pb2.Release:
         """Create a release from a source, with the id given, without waiting for it.
 
         With `hold` the release is started and traffic is left where it is.
+        `metadata` is kept with the release: where its code came from, such
+        as its `commit` and a `description`.
         """
 
-        request = self._deploy_request(source_path, env, hold)
+        request = self._deploy_request(source_path, env, hold, metadata)
         request.release = release
 
         try:
@@ -249,27 +260,40 @@ class HelperClient:
 
         return promoted
 
-    @observed(label="helper.restart_worker", category="external", capture="none")
-    def restart_worker(self, release: str, group: str, index: int) -> admin_pb2.WorkerDebug:
-        """Replace one worker of a release with a fresh one, and return what it answered.
+    @observed(label="helper.restart", category="external", capture="none")
+    def restart(self, release: str) -> admin_pb2.RestartReleaseResponse:
+        """Restart every worker of a release in turn, and return once they are marked.
 
-        The call returns once the replacement is started, before it serves.
+        The daemon replaces the workers one at a time so capacity holds, and
+        carries on after this call returns; the release's `restart` says how
+        far it has got.
         """
 
         try:
-            response = self._admin.Debug(
-                admin_pb2.DebugRequest(
-                    app=APP, release=release, op="restart", group=group, worker=index
-                ),
+            response: admin_pb2.RestartReleaseResponse = self._admin.RestartRelease(
+                admin_pb2.RestartReleaseRequest(app=APP, release=release),
                 metadata=self._metadata,
                 timeout=TIMEOUT,
             )
         except grpc.RpcError as error:
-            raise HelperError("restarting a worker", error) from error
+            raise HelperError("restarting the workers", error) from error
 
-        answer: admin_pb2.WorkerDebug = response.workers[0]
+        return response
 
-        return answer
+    @observed(label="helper.cancel_restart", category="external", capture="none")
+    def cancel_restart(self) -> admin_pb2.RestartReleaseResponse:
+        """Stop a restart of the serving release, leaving the workers not yet replaced."""
+
+        try:
+            response: admin_pb2.RestartReleaseResponse = self._admin.CancelRestart(
+                admin_pb2.CancelRestartRequest(app=APP),
+                metadata=self._metadata,
+                timeout=TIMEOUT,
+            )
+        except grpc.RpcError as error:
+            raise HelperError("cancelling the restart", error) from error
+
+        return response
 
     @observed(label="helper.set_maintenance", category="external", capture="none")
     def set_maintenance(self, on: bool) -> admin_pb2.MaintenanceStatus:
@@ -288,21 +312,16 @@ class HelperClient:
 
     @observed(label="helper.events", category="external", capture="none")
     def events(self, newest: int) -> list[admin_pb2.Event]:
-        """Return the daemon's most recent events, newest first.
-
-        The call lists events from the oldest kept and cannot be asked for
-        the newest alone, so every kept event is read to return the last few
-        (muruhq/muru#870; #38 here).
-        """
+        """Return the daemon's most recent events, newest first."""
 
         try:
             response = self._admin.ListEvents(
-                admin_pb2.ListEventsRequest(), metadata=self._metadata, timeout=TIMEOUT
+                admin_pb2.ListEventsRequest(last=newest), metadata=self._metadata, timeout=TIMEOUT
             )
         except grpc.RpcError as error:
             raise HelperError("listing the site's events", error) from error
 
-        return list(response.events)[-newest:][::-1]
+        return list(response.events)[::-1]
 
     @observed(label="helper.log", category="external", capture="none")
     def log(self, lines: int) -> list[str]:
@@ -470,17 +489,20 @@ class HelperClient:
         return record
 
     def _deploy_request(
-        self, source_path: str, env: dict[str, str], hold: bool = False
+        self,
+        source_path: str,
+        env: dict[str, str],
+        hold: bool = False,
+        metadata: dict[str, str] | None = None,
     ) -> admin_pb2.DeployRequest:
-        # Each release takes its settings from its own source and from the
-        # hub alone. Without `fresh`, Muru fills what they leave out from
-        # the release before, which for a site's first deploy is the hello
-        # site, its static directory included (muruhq/muru#861; #31 here).
+        # A release takes its settings from its own source and what the
+        # request gives, never from the release before it (specification
+        # section 7.1).
 
         return admin_pb2.DeployRequest(
             app=APP,
             source=source_path,
-            fresh=True,
             hold=hold,
             env=[admin_pb2.EnvEntry(name=name, value=value) for name, value in sorted(env.items())],
+            metadata=metadata or {},
         )

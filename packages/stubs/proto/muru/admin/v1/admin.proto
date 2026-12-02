@@ -1,10 +1,11 @@
-// Admin protocol between muructl (and the dashboard's JSON gateway) and the
-// daemon (design specification section 10.6 and appendix B). Served over the
-// admin Unix socket. Messages change additively within a major version.
-//
-// This is the first slice: applications, releases, deploys, rollback,
-// drains, events and daemon status. The remaining resources and operations
-// of appendix B are added as their features land.
+// muructl-version: "0.1.0-alpha.39"
+// content-hash: "sha256:7b8c33bf5b0f8d0907c5b27deca73eb86c0704ff1a0ac81145251ef85e599462"
+// Written by `muructl proto export`; `muructl proto status` checks it.
+// The admin API of Muru: what muructl, the dashboard and other clients
+// call to manage a daemon, a development run or muructl serve. Served on
+// the admin Unix socket. Muru is in alpha, and the API may change between
+// releases: generate stubs from the files of the release in use, which
+// `muructl proto export` writes out.
 
 syntax = "proto3";
 
@@ -15,7 +16,7 @@ service Admin {
   rpc GetStatus(GetStatusRequest) returns (Status);
   rpc Probe(ProbeRequest) returns (ProbeAnswer);
 
-  // Section 13.10: the instance's processes as Muru supervises them, with
+  // The instance's processes as Muru supervises them, with
   // what the operating system says of each and the last second's figures.
   rpc ListProcesses(ListProcessesRequest) returns (Processes);
 
@@ -24,6 +25,12 @@ service Admin {
   rpc GetApp(GetAppRequest) returns (App);
   // Remove an application and every release it has, or say what would go.
   rpc RemoveApp(RemoveAppRequest) returns (RemoveReleasesResponse);
+  // Issue 899: set and remove an application's own release settings,
+  // which every release deployed after the change takes over the source's
+  // [tool.muru] and under the release's own flags or table. The
+  // application is created when it does not exist. Answers with the
+  // settings as they now are.
+  rpc SetAppSettings(SetAppSettingsRequest) returns (AppSettings);
   // Issue 849: an application's data directory and its parts, where each
   // leads, whose it is and what may be wrong with it.
   rpc GetAppData(GetAppDataRequest) returns (AppData);
@@ -50,7 +57,7 @@ service Admin {
   // Remove one release, or say what that would free.
   rpc RemoveRelease(RemoveReleaseRequest) returns (RemoveReleasesResponse);
 
-  // Section 9.3: shift an application's traffic to a release step by step,
+  // Shift an application's traffic to a release step by step,
   // with gates, and control the rollout; or move all of it at once.
   rpc StartRollout(StartRolloutRequest) returns (Rollout);
   rpc GetRollout(GetRolloutRequest) returns (Rollout);
@@ -61,23 +68,35 @@ service Admin {
   rpc AbortRollout(RolloutControlRequest) returns (Rollout);
   rpc PromoteRelease(PromoteReleaseRequest) returns (Release);
 
-  // Section 7.4: pin or release a worker group's count, and read the
+  // Pin or release a worker group's count, and read the
   // autoscaler's signals, decisions and churn for a release.
   rpc SetScale(SetScaleRequest) returns (ScaleStatus);
   rpc GetScaleStatus(GetScaleStatusRequest) returns (ScaleStatus);
-  // Section 4.12: serve the maintenance page for an application at the
+  // Serve the maintenance page for an application at the
   // edge, or serve it as usual again.
   rpc SetMaintenance(SetMaintenanceRequest) returns (MaintenanceStatus);
 
-  // Section 11.2: change which requests the access log writes for a
+  // Replace every worker of a release, or of one of its worker groups,
+  // that was started before the call, each in its turn under the
+  // group's max_surge and max_unavailable. The release's host takes the
+  // turns, so the restart carries on while the daemon is stopped or
+  // upgrading. The call returns once the workers are marked, or with
+  // `wait` once they have all been replaced. The events restart.started,
+  // worker.restarted and restart.finished follow it.
+  rpc RestartRelease(RestartReleaseRequest) returns (RestartReleaseResponse);
+  // Clear the marks of a restart under way: the workers not yet
+  // replaced stay, and a replacement already started is finished.
+  rpc CancelRestart(CancelRestartRequest) returns (RestartReleaseResponse);
+
+  // Change which requests the access log writes for a
   // period, put the changes back, or list those in force.
   rpc OverrideAccessLog(OverrideAccessLogRequest) returns (AccessLogOverrides);
 
-  // Section 10.7: a single-use link that signs a browser in to the
+  // A single-use link that signs a browser in to the
   // dashboard, which shows and never changes.
   rpc DashboardLogin(DashboardLoginRequest) returns (DashboardLoginLink);
   // Every URL an application can be reached at, best first, worked out
-  // from the routing (section 4.3, issue 815).
+  // from the routing (issue 815).
   rpc ApplicationUrls(ApplicationUrlsRequest) returns (ApplicationUrlsResponse);
 
   // Events, from a sequence number.
@@ -87,20 +106,29 @@ service Admin {
   // Stop the daemon: detaching by default, or draining everything first.
   rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
 
-  // Virtual hosts and routes (sections 4.3 and 4.5), as applied.
+  // Virtual hosts and routes, as applied.
   rpc ListHosts(ListHostsRequest) returns (ListHostsResponse);
   rpc ListRoutes(ListRoutesRequest) returns (ListRoutesResponse);
 
-  // HTTP upstreams (section 4.13), as applied.
+  // HTTP upstreams, as applied.
   rpc ListUpstreams(ListUpstreamsRequest) returns (ListUpstreamsResponse);
 
-  // Declarative configuration (section 10.4): apply a document, compare
+  // Services, as applied, with what runs of each now.
+  rpc ListServices(ListServicesRequest) returns (ListServicesResponse);
+
+  // Start, stop, restart or signal a service, or one instance of it.
+  rpc ActOnService(ActOnServiceRequest) returns (ActOnServiceResponse);
+
+  // Declarative configuration: apply a document, compare
   // one with desired state, or export desired state as one.
   rpc ApplyConfig(ApplyConfigRequest) returns (ConfigReport);
   rpc DiffConfig(DiffConfigRequest) returns (ConfigReport);
+  // The deployments, each with what it holds (issue 936). default is
+  // always among them.
+  rpc ListDeployments(ListDeploymentsRequest) returns (ListDeploymentsResponse);
   rpc ExportConfig(ExportConfigRequest) returns (ExportConfigResponse);
 
-  // Logs (sections 11.2 and 11.3): a release's output or the access log,
+  // Logs: a release's output or the access log,
   // and reopening every log file after an external rotation.
   rpc TailLogs(TailLogsRequest) returns (stream LogLine);
   rpc ReopenLogs(ReopenLogsRequest) returns (ReopenLogsResponse);
@@ -113,21 +141,21 @@ service Admin {
   // Remove log archives by count or age and, when asked, the logs of what no longer exists.
   rpc PruneLogs(PruneLogsRequest) returns (PruneLogsResponse);
 
-  // The daemon's re-creatable data (sections 8.2, 8.3 and 13.8).
+  // The daemon's re-creatable data.
   rpc ListCache(ListCacheRequest) returns (ListCacheResponse);
   // Remove what is stale, or list what would go.
   rpc PruneCache(PruneCacheRequest) returns (RemoveCacheResponse);
   // Remove everything in the daemon's area that is not in use, or list it.
   rpc ClearCache(ClearCacheRequest) returns (RemoveCacheResponse);
 
-  // Metrics (section 11.1): the node's Prometheus text exposition.
+  // Metrics: the node's Prometheus text exposition.
   rpc GetMetrics(GetMetricsRequest) returns (MetricsText);
 
   // The WebSockets open now, counted by endpoint and listed.
   rpc ListWebSockets(ListWebSocketsRequest) returns (WebSocketList);
 
   // The requests in flight now, queued or running, counted by worker
-  // group and listed (section 11.7).
+  // group and listed.
   rpc ListRequests(ListRequestsRequest) returns (RequestList);
 
   // A development run's record of one request, by its ID (section
@@ -135,52 +163,194 @@ service Admin {
   rpc GetRequest(GetRequestRequest) returns (RequestRecord);
 
   // Re-read the daemon's configuration file for what can change while
-  // running (section 13.3).
+  // running.
   rpc ReloadConfig(ReloadConfigRequest) returns (ReloadConfigResponse);
 
-  // Re-exec the daemon from the installed binary and replace the edge
-  // (section 13.4). The daemon answers, then re-executes; the hosts and
+  // Re-exec the daemon from the installed binary and replace the edge.
+  // The daemon answers, then re-executes; the hosts and
   // the edge keep serving and the new image takes them over.
   rpc UpgradeDaemon(UpgradeDaemonRequest) returns (UpgradeDaemonResponse);
 
-  // Ask a release's workers something (section 11.7): status, stacks,
+  // Re-exec the daemon from the binary it runs, so that it reads its
+  // configuration file afresh. The edge is left as it is. Refused when
+  // the installed binary is of another version, which is an upgrade.
+  rpc RestartDaemon(RestartDaemonRequest) returns (RestartDaemonResponse);
+
+  // Ask a release's workers something: status, stacks,
   // tasks, inspect or logging, through the host's control connection.
-  // DumpStacks and SetLogLevel of appendix B are the stacks and logging
-  // operations of this one call.
+  // Dumping stacks and setting a log level are operations of this one
+  // call.
   rpc Debug(DebugRequest) returns (DebugResponse);
 
-  // Section 11.9: say that a diagnostic bundle is being made of this
+  // Say that a diagnostic bundle is being made of this
   // system, which is recorded as an event as the debug operations are.
   rpc NoteBundle(NoteBundleRequest) returns (NoteBundleResponse);
 
-  // Section 9.10: overlays, their state, and activating, ending,
+  // Overlays, their state, and activating, ending,
   // previewing and promoting one.
   rpc ListOverlays(ListOverlaysRequest) returns (ListOverlaysResponse);
   rpc ControlOverlay(ControlOverlayRequest) returns (ControlOverlayResponse);
   rpc PreviewOverlay(PreviewOverlayRequest) returns (PreviewOverlayResponse);
 
-  // Section 9.12: a command run with a release's interpreter,
+  // A command run with a release's interpreter,
   // environment, user and source directory, its output streamed as it
   // is written and its exit status last: one the application declares,
-  // by name, or a one-off command. The Exec of appendix B.
+  // by name, or a one-off command.
   rpc RunCommand(RunCommandRequest) returns (stream CommandOutput);
 
-  // Section 9.12: the commands a release declares, with their inputs
+  // The commands a release declares, with their inputs
   // and the application's last run of each.
   rpc ListCommands(ListCommandsRequest) returns (ListCommandsResponse);
 
-  // Section 9.12: the runs of an application's commands the daemon
+  // The runs of an application's commands the daemon
   // keeps, one run, a run's output, and stopping a run (issue 688).
   rpc ListCommandRuns(ListCommandRunsRequest) returns (ListCommandRunsResponse);
   rpc GetCommandRun(GetCommandRunRequest) returns (CommandRunRecord);
   rpc TailCommandRun(TailCommandRunRequest) returns (stream LogLine);
   rpc StopCommandRun(StopCommandRunRequest) returns (CommandRunRecord);
 
-  // Section 9.10: the named conditions and their states (issue 123).
+  // The named conditions and their states (issue 123).
   rpc ListConditions(ListConditionsRequest) returns (ListConditionsResponse);
+
+  // A detour, a release of kind detour that a
+  // development run holds open for as long as this stream is open. The
+  // first message says what was opened; later ones carry changes; the
+  // release goes when the stream ends from either side.
+  rpc OpenDetour(OpenDetourRequest) returns (stream DetourMessage);
+  // The open detours, never a secret.
+  rpc ListDetours(ListDetoursRequest) returns (ListDetoursResponse);
+  // Change what a detour takes: preview, all, share=N or class=NAME,
+  // until changed or until a time, when it takes preview again.
+  rpc SetDetourTraffic(SetDetourTrafficRequest) returns (Detour);
+  // One-time entry links to a release's preview, a detour's or any
+  // other release the edge routes to, and the Muru-Preview header value.
+  // Nothing else the API answers carries a release's preview secret.
+  rpc PreviewRelease(PreviewReleaseRequest) returns (ReleasePreview);
 }
 
-// A probe's question (section 13.9): live, ready or startup, of the
+message PreviewReleaseRequest {
+  string app = 1;
+  string release = 2;               // the release, a detour's ID or `detour` for the application's one detour; when empty, the application's open detour, else its one held release
+  string host = 3;                  // a link for this host alone; the best address when empty
+  bool all = 4;                     // a link for each of the application's addresses
+  string name = 5;                  // the name to build the links from, which a host routing the application must take; its own names when empty
+  uint64 valid_for_ms = 6;          // how long the links last, at most an hour; a minute when 0
+  bool new_secret = 7;              // give the release a new preview secret first, so every link, cookie and header made before stops previewing it
+}
+
+message ReleasePreview {
+  repeated PreviewLink links = 1;   // best first; none when the application has no address
+  string header = 2;                // the Muru-Preview header's value, RELEASE.SECRET, always given
+  uint32 others = 3;                // the application's addresses no link was made for
+  string unreachable = 4;           // why there are no links, when there are none
+  string app = 5;                   // the application previewed
+  string release = 6;               // the release previewed, as chosen when the request named none
+  uint64 valid_for_ms = 7;          // how long the links last
+}
+
+message PreviewLink {
+  string url = 1;                   // the entry link, which works once
+  string address = 2;               // where it leads
+  string name = 3;                  // the name in it
+  string bound = 4;                 // the address the listener it reaches is bound on
+}
+
+message ListDetoursRequest {}
+
+message ListDetoursResponse {
+  repeated Detour detours = 1;
+}
+
+message SetDetourTrafficRequest {
+  string app = 1;
+  string release = 2;
+  string traffic = 3;
+  // When the choice ends and the detour takes preview again; never when
+  // 0. Refused with preview, which has nothing to end.
+  uint64 until_unix_ms = 4;
+  // The client URL paths the detour takes requests under, in place of
+  // those it has; left as they are when empty, unless all_paths.
+  repeated string paths = 5;
+  // Take requests under every path again.
+  bool all_paths = 6;
+}
+
+// A development run asking to put itself behind the daemon's edge.
+message OpenDetourRequest {
+  // The application the detour is a release of.
+  string app = 1;
+  // The run's Unix socket, which its edge serves on.
+  string socket = 2;
+  // The run's label, when it has one.
+  string label = 3;
+  // The run's instance ID, whose registry entry the daemon checks.
+  string instance_id = 4;
+  // The run's pid.
+  uint32 pid = 5;
+  // The directory the run serves, its checkout.
+  string directory = 6;
+  // What the detour takes: preview (or empty), all, share=N or class=NAME.
+  string traffic = 7;
+  // The client URL paths it takes requests under, each on segment
+  // boundaries; every path when empty.
+  repeated string paths = 8;
+}
+
+// One message on a detour's stream.
+message DetourMessage {
+  oneof what {
+    // The first message: the detour is open.
+    DetourOpened opened = 1;
+    // The detour's traffic changed.
+    Detour changed = 2;
+    // The last message from the daemon, saying why it ends the detour.
+    string closing = 3;
+  }
+}
+
+// What the daemon opened for a run.
+message DetourOpened {
+  Detour detour = 1;
+  reserved 2;                       // was hosts: a detour's toolbar answers any name the daemon routes to it
+  // The application's data directory and its parts on the daemon.
+  string data_dir = 3;
+  string media_dir = 4;
+  string uploads_dir = 5;
+  // The serving release the detour stands in for, app@release, and its
+  // named mounts, which the run compares with its own or serves with.
+  string serving = 6;
+  repeated DetourMount mounts = 7;
+}
+
+// A named mount of the serving release, as a detour's run sees it.
+message DetourMount {
+  string name = 1;
+  string path = 2;                  // empty for a gRPC mount
+  string interface = 3;             // auto, wsgi, asgi or grpc
+  string entrypoint = 4;
+}
+
+// An open detour, as listings show it. Never its secret.
+message Detour {
+  string app = 1;
+  // The release ID, dev- and hexadecimal digits.
+  string release = 2;
+  string label = 3;
+  string instance_id = 4;
+  uint32 pid = 5;
+  string directory = 6;
+  // preview, all, share=N or class=NAME.
+  string traffic = 7;
+  int64 opened_unix_ms = 8;
+  // The run's socket.
+  string socket = 9;
+  // When its traffic goes back to preview on its own; 0 for never.
+  uint64 until_unix_ms = 10;
+  // The client URL paths it takes requests under; every path when empty.
+  repeated string paths = 11;
+}
+
+// A probe's question: live, ready or startup, of the
 // daemon, narrowed to one application for ready and startup when app is
 // set, with the workers each needed group must have ready for ready.
 message ProbeRequest {
@@ -215,7 +385,7 @@ message Processes {
 }
 
 // A cgroup v2's limits as last read, and the memory guard watching its
-// memory.max (sections 7.7 and 13.9). Read when used, so they follow a
+// memory.max. Read when used, so they follow a
 // docker update or an in-place resize.
 message CgroupLimits {
   string cgroup = 1;                // the cgroup's directory
@@ -229,8 +399,9 @@ message CgroupLimits {
   uint64 host_memory = 9;           // what the hosts hold, added up
   string guard = 10;                // watching, replacing or holding; empty without a memory limit
   string guard_note = 11;           // what the guard is doing, in words; empty while watching
-  string last_replaced = 12;        // the worker it last replaced, app@release worker NAME (pid N); empty for none
-  uint64 last_replaced_unix_ms = 13;
+  string last_replaced = 12;        // what it last acted on: app@release worker NAME (pid N), or the managed server or service instance it stopped; empty for none
+  uint64 last_replaced_unix_ms = 13;  // when the guard last replaced a worker or stopped an instance
+  uint64 instances_memory = 14;     // what the managed server and service instances' process groups hold, added up
 }
 
 message InstanceFigures {
@@ -265,7 +436,7 @@ message Process {
   repeated Process children = 16;
   string interface = 17;            // a host's and its workers': what the default mount runs as, wsgi, asgi or grpc; empty until the host has said
   string state = 18;                // a host's release's part in routing: serving, canary, held, draining, retained, or its state while it starts
-  optional int32 oom_score_adj = 19; // Linux: /proc/PID/oom_score_adj, 500 for a worker (section 7.7); absent elsewhere
+  optional int32 oom_score_adj = 19; // Linux: /proc/PID/oom_score_adj, 500 for a worker; absent elsewhere
 }
 
 message Figures {
@@ -297,9 +468,9 @@ message Status {
   uint32 edge_pid = 10;             // the edge process serving the listeners
   string metrics = 11;              // the metrics listener's address, or empty
   string dashboard = 12;            // the dashboard's address, or empty
-  string budget = 13;               // what the releases hold of the node's budget (section 7.4), or empty without one
+  string budget = 13;               // what the releases hold of the node's budget, or empty without one
   uint32 websockets = 14;           // WebSockets open on the edge, as last sampled
-  string kind = 15;                 // daemon, or run for a development run (section 13.1); stopped only in what muructl daemon status prints with no daemon running (section 13.8)
+  string kind = 15;                 // daemon, or run for a development run; stopped only in what muructl daemon status prints with no daemon running
   string app = 16;                  // a run's application, as its log names it; empty for a daemon
   string release = 17;              // a run's release, r1 and so on; empty for a daemon
   string project = 18;              // a run's project directory; empty for a daemon
@@ -308,9 +479,20 @@ message Status {
   string log_dir = 21;              // the daemon's log directory; empty for a run, which writes no log files
   string cache_dir = 22;            // the daemon's cache directory; empty for a run
   CgroupLimits limits = 23;         // the cgroup's limits and the memory guard, when there is a cgroup v2
-  string instance_id = 24;          // the instance's ID, 32 hex digits, as its registry entry has it (section 13.8), so a client can check it reached the instance it meant
+  string instance_id = 24;          // the instance's ID, 32 hex digits, as its registry entry has it, so a client can check it reached the instance it meant
   string hostname = 25;             // the machine's hostname
   string name = 26;                 // the instance's name: user, system or a named instance's; empty for a run, a serve or a daemon whose locations were given by flags
+  repeated string start_flags = 27; // the flags the daemon was started with that stand over its configuration file: --listen, --metrics, --dashboard, --user (issue 894)
+  uint64 snapshot_version = 28;     // the version of the routing the daemon last gave its edge, which the edge's own status repeats once it has applied it (issue 950); 0 for a run
+  optional uint64 budget_memory = 29; // the memory limit of the node's budget in bytes; absent when the node has none
+  string budget_memory_from = 30;   // where that limit comes from: file (the daemon's configuration file) or cgroup (the daemon's own cgroup); empty with none
+  repeated ServiceBrief services = 31; // the services the daemon keeps running, each with its state; empty for a run
+}
+
+// A service's name and state, for the status.
+message ServiceBrief {
+  string name = 1;
+  string state = 2;                 // failed, backoff, starting, stopping, exited, stopped or running
 }
 
 message ListWebSocketsRequest {
@@ -353,7 +535,7 @@ message GetRequestRequest {
   string request_id = 1;
 }
 
-// What a development run keeps of one request (section 11.7): the
+// What a development run keeps of one request: the
 // access log's record, the connection, the headers with secret values
 // masked, the compression decision, and the panels drawn from them.
 // Bodies are never kept.
@@ -416,7 +598,7 @@ message CaptureThread {
   string stack = 3;
 }
 
-// The worker's part of a request's record (section 11.7). Times are
+// The worker's part of a request's record. Times are
 // milliseconds from when the worker took the request, 0 for one that did
 // not happen.
 message WorkerPart {
@@ -508,7 +690,7 @@ message RequestCompression {
   string skipped = 3;               // why not, when not compressed
 }
 
-// One panel of a request's record, as data (ADR 0063): spans on the
+// One panel of a request's record, as data: spans on the
 // request's clock, values, and tables, any of them empty.
 message Panel {
   string name = 1;                  // timing, where, response, logs, errors, connection, or one from the worker
@@ -560,7 +742,7 @@ message ListRequestsRequest {
   uint32 limit = 2;                 // requests listed, the oldest first; 0 for none
 }
 
-// The requests in flight (section 11.7): counted by worker group, since
+// The requests in flight: counted by worker group, since
 // the edge queues per group, and listed.
 message RequestList {
   uint32 in_flight = 1;             // requests in flight, of the application asked for
@@ -617,17 +799,65 @@ message App {
   string previous_release = 3;      // the release a rollback restores, if any
   uint64 resource_version = 4;
   uint64 created_unix_ms = 5;
-  string user = 6;                  // the user its processes run as under a root daemon (section 10.9)
+  string user = 6;                  // the user its processes run as under a root daemon
   string group = 7;
   string umask = 8;                 // octal
-  bool maintenance = 9;             // the edge serves its maintenance page (section 4.12)
-  int32 priority = 10;              // the node's budget admits higher priorities' scale-ups first (section 7.4)
+  bool maintenance = 9;             // the edge serves its maintenance page
+  int32 priority = 10;              // the node's budget admits higher priorities' scale-ups first
   string maintenance_overlay = 11;  // the active overlay whose maintenance setting is in force, if one is (issue 757)
+  AppSettings settings = 12;        // the release settings every release deployed from now takes (issue 899)
+  string deployment = 13;           // the deployment that owns it (issue 943)
+}
+
+// An application's own release settings (issue 899): what every release
+// deployed after they are set takes, over the source's [tool.muru] and
+// under the release's own flags or table. Each is unset when absent or
+// empty. Environment variables and secrets layer by name.
+message AppSettings {
+  repeated EnvEntry env = 1;                 // variables, and secrets by reference, never by value
+  optional uint32 processes = 2;
+  optional uint32 threads = 3;
+  optional uint32 sync_threads = 4;
+  optional uint32 concurrency = 5;
+  optional uint64 max_requests = 6;          // requests a worker serves before it is replaced
+  optional uint64 max_lifetime_ms = 7;       // how long a worker lives before it is replaced
+  optional uint64 soft_timeout_ms = 8;
+  optional uint64 hard_timeout_ms = 9;
+  optional uint64 hard_drain_grace_ms = 10;
+  optional uint64 shutdown_timeout_ms = 11;
+  optional uint64 websocket_drain_grace_ms = 12;
+  optional uint64 exit_grace_ms = 13;
+  optional uint64 loop_stall_timeout_ms = 14;
+  optional uint64 gil_stall_timeout_ms = 15;
+  string memory_measure = 16;                // uss, pss or rss
+  optional uint64 memory_soft_limit = 17;    // bytes
+  optional uint64 memory_soft_for_ms = 18;
+  optional bool memory_reclaim_first = 19;
+  optional uint64 memory_hard_limit = 20;    // bytes
+  optional uint64 memory_check_interval_ms = 21;
+  string notice = 22;                        // on a change's answer: what its caller should be told, as that applied files last wrote these settings (issue 936)
+  optional uint32 max_surge = 23;            // workers a group may run over its count while workers are swapped
+  optional uint32 max_unavailable = 24;      // workers a group may run under its count while workers are swapped
+  map<string, string> services = 25;         // what the node changes of a service the releases declare, by the service's name: a JSON object with the keys autostart, instances, restart, stop_timeout, on_idle and env
+  optional uint64 start_timeout_ms = 26;     // how long a start may take: the host loading the application, and each worker to its first report
+}
+
+// Set some of an application's settings and remove others. The settings
+// in `set` replace those of the same key, a variable by its name, and
+// `unset` names keys to remove as the application's table names them:
+// processes, timeouts.hard_timeout, memory.soft_limit, env.NAME, or env
+// for every variable. A key both set and unset is refused.
+message SetAppSettingsRequest {
+  string app = 1;
+  AppSettings set = 2;
+  repeated string unset = 3;
+  bool clear = 4;                            // remove every setting first
 }
 
 // A deploy names the application (created on first use) and the source.
-// Settings not given come from the source's [tool.muru] table, then from
-// the application's previous release, then from the defaults.
+// Settings not given come from the application's settings, then the
+// source's [tool.muru] table, then the defaults; never from an earlier
+// release (issue 861).
 message DeployRequest {
   string app = 1;
   string source = 2;                // a directory
@@ -645,23 +875,23 @@ message DeployRequest {
   string release = 14;              // a chosen release id, else generated
   bool wait = 15;                   // return once the release serves, or fails
   optional uint64 retain_ms = 16;   // how long the superseded release stays warm; default 30 minutes, 0 to stop it
-  optional uint64 max_requests = 17;        // requests a worker serves before it is replaced (section 7.7)
+  optional uint64 max_requests = 17;        // requests a worker serves before it is replaced
   optional uint64 max_lifetime_ms = 18;     // how long a worker lives before it is replaced
-  optional uint64 hard_timeout_ms = 19;     // how long a request may run before its worker is replaced (section 7.6)
+  optional uint64 hard_timeout_ms = 19;     // how long a request may run before its worker is replaced
   optional uint64 hard_drain_grace_ms = 20; // how long a replaced worker gets to finish its other requests
   optional uint64 shutdown_timeout_ms = 21; // how long a worker told to stop gets before it is killed
-  string memory_measure = 22;               // uss, pss or rss (section 7.7); the table's or uss when empty
+  string memory_measure = 22;               // uss, pss or rss; the table's or uss when empty
   optional uint64 memory_soft_limit = 23;   // bytes; over it for soft_for the worker reclaims, then recycles
   optional uint64 memory_soft_for_ms = 24;
   optional bool memory_reclaim_first = 25;
   optional uint64 memory_hard_limit = 26;   // bytes; over it the worker is replaced at once
   optional uint64 memory_check_interval_ms = 27;
-  repeated EnvEntry env = 28;               // environment variables (section 10.8), over the table's
+  repeated EnvEntry env = 28;               // environment variables, over the table's
   bool hold = 29;                           // start the release but leave traffic where it is, for a preview or a rollout
-  optional uint64 soft_timeout_ms = 30;     // how long a request may run before it is interrupted (section 7.6)
-  optional bool accel_redirect = 31;        // X-Accel-Redirect from the default mount is an internal redirect (section 4.10)
+  optional uint64 soft_timeout_ms = 30;     // how long a request may run before it is interrupted
+  optional bool accel_redirect = 31;        // X-Accel-Redirect from the default mount is an internal redirect
   optional bool cgi_local_redirect = 32;    // a 200 with a local Location and no body is an internal redirect
-  string kind = 33;                         // workers (the default) or http, a managed HTTP server release (section 9.9)
+  string kind = 33;                         // workers (the default) or http, a managed HTTP server release
   string profile = 34;                      // the server of an http release: gunicorn, uvicorn, granian, mod_wsgi-express or generic
   repeated string command = 35;             // the command of an http release, with {bind} where the server takes its address
   string bind = 36;                         // how an http release binds: unix (the default) or port
@@ -669,25 +899,54 @@ message DeployRequest {
   string readiness_path = 38;               // the path probed until an instance answers 2xx or 3xx; any answer when empty
   optional uint64 readiness_timeout_ms = 39; // how long the instances get to be ready; 60 s when absent
   string stop_signal = 40;                  // the signal that stops an instance gracefully; the profile's when empty
-  repeated string sendfile_roots = 41;      // section 4.9: directories an X-Muru-Sendfile path must lie in; the table's when empty
+  repeated string sendfile_roots = 41;      // directories an X-Muru-Sendfile path must lie in; the table's when empty
   optional string sendfile_header = 42;     // a second header honoured as X-Muru-Sendfile is; the table's when absent
-  bool override_freeze = 43;                // deploy although an overlay freezes the application's deploys (section 9.6)
-  optional bool reflection = 44;            // section 6.13: serve gRPC server reflection; the table's when absent
-  optional uint64 loop_stall_timeout_ms = 45; // section 7.6: how long an ASGI worker's loop may stall before it is replaced
-  optional uint32 retain_workers = 46;      // section 9.1: the workers each group of the superseded release keeps while warm; when absent 1, or 0 for a group whose min_workers is 0
-  repeated string grpc_web_origins = 47;    // section 6.13: origins whose pages may call it through gRPC-Web, or *; the table's when empty
+  bool override_freeze = 43;                // deploy although an overlay freezes the application's deploys
+  optional bool reflection = 44;            // serve gRPC server reflection; the table's when absent
+  optional uint64 loop_stall_timeout_ms = 45; // how long an ASGI worker's loop may stall before it is replaced
+  optional uint32 retain_workers = 46;      // the workers each group of the superseded release keeps while warm; when absent 1, or 0 for a group whose min_workers is 0
+  repeated string grpc_web_origins = 47;    // origins whose pages may call it through gRPC-Web, or *; the table's when empty
   optional uint64 websocket_drain_grace_ms = 48; // how long a worker told to stop keeps its WebSockets before closing them with 1001
-  optional uint64 gil_stall_timeout_ms = 49; // section 7.6: how long a worker may run no Python, or send no report, before it is replaced
-  bool fresh = 50;                          // section 3.3: take nothing from the previous release; the source and the defaults alone
-  repeated StaticDir static_dirs = 51;      // section 4.9: the release's own directories of files, over the table's by path
-  string build_when = 52;                   // section 8.2: auto, always or never; the table's, else auto, when empty
+  optional uint64 gil_stall_timeout_ms = 49; // how long a worker may run no Python, or send no report, before it is replaced
+  reserved 50;                              // was fresh: a deploy takes nothing from an earlier release
+  repeated StaticDir static_dirs = 51;      // the release's own directories of files, over the table's by path
+  string build_when = 52;                   // auto, always or never; the table's, else auto, when empty
   repeated string build_extras = 53;        // extras the built environment includes, beside the table's
   repeated string build_groups = 54;        // dependency groups the built environment includes, beside the table's
-  string bytecode = 55;                     // section 8.2: redirect, source or off; the table's, else redirect, when empty
-  string handoff = 56;                      // section 6.14: asgi or wsgi; the table's, else the previous release's, when empty
-  optional bool build_source_builds = 57;   // section 8.2: allow sdists to be built on the node; the table's, else false, when absent
-  optional bool build_compile_bytecode = 58; // section 8.2: compile bytecode at build time; the table's, else true, when absent
-  optional uint64 exit_grace_ms = 59;      // section 7.6: how long a worker has for its shutdown work after its requests have had theirs
+  string bytecode = 55;                     // redirect, source or off; the table's, else redirect, when empty
+  string handoff = 56;                      // asgi or wsgi; the table's when empty
+  optional bool build_source_builds = 57;   // allow sdists to be built on the node; the table's, else false, when absent
+  optional bool build_compile_bytecode = 58; // compile bytecode at build time; the table's, else true, when absent
+  optional uint64 exit_grace_ms = 59;      // how long a worker has for its shutdown work after its requests have had theirs
+  map<string, string> metadata = 60;        // where the code came from (commit, ref, url, description, dirty and any other key), kept with the release
+  optional uint32 max_surge = 61;           // workers a group may run over its count while workers are swapped; the table's, else 1, when absent
+  optional uint32 max_unavailable = 62;     // workers a group may run under its count while workers are swapped; the table's, else 0, when absent
+  optional uint32 initial_processes = 63;   // the workers each group starts with and keeps while the release takes no traffic, where that is fewer than its processes (issue 964); its processes when absent
+  map<string, uint32> group_initial_processes = 64; // the same for one named worker group, over initial_processes
+  RestartSettings restart = 65;             // what happens when an http release's instance exits; the defaults when absent
+  LivenessSettings liveness = 67;           // the check made of each running instance of an http release; none when absent
+  optional uint64 start_timeout_ms = 68;    // how long a start may take: the host loading the application, and each worker to its first report
+  bool wait_services = 66;                  // with wait: answer once the release's services that start automatically are running, or with an error when one is not within its readiness timeout
+}
+
+// The restart table of an http release: when an instance that exited is
+// started again, and after what wait.
+message RestartSettings {
+  string policy = 1;                        // always (the default), on-failure or never
+  repeated uint32 success_exit_codes = 2;   // exit statuses that count as a clean exit; 0 alone when empty
+  optional uint64 delay_ms = 3;             // the wait before the next start; 1 s when absent
+  optional uint64 max_delay_ms = 4;         // the longest wait, which doubles with each quick exit in a row; 1 min when absent
+  optional uint64 stable_after_ms = 5;      // a run this long clears the count of quick exits; 1 min when absent
+  optional uint32 give_up_after = 6;        // quick exits in a row after which the instance is left failed; never when absent
+}
+
+// The liveness table of an http release: the check made of each
+// instance for as long as it runs.
+message LivenessSettings {
+  optional string path = 1;                 // the path asked for; the readiness path when absent
+  optional uint64 interval_ms = 2;          // how often an instance is asked; 10 s when absent
+  optional uint64 timeout_ms = 3;           // how long one answer may take; 2 s when absent
+  optional uint32 failures = 4;             // failures in a row that stop the instance; 3 when absent
 }
 
 // What a deploy would do. With refusals nothing would be deployed.
@@ -699,13 +958,37 @@ message DeployPlan {
   repeated DeploySetting settings = 5;
   bool builds = 6;                  // the daemon would build an environment from uv.lock
   string serving = 7;               // the release that serves now, or empty
-  string settings_from = 8;         // the release whose settings fill what nothing else gives, or empty
+  reserved 8;                       // was settings_from: a deploy takes nothing from an earlier release
   bool hold = 9;                    // the release would start and traffic would stay where it is
   uint64 retain_ms = 10;            // how long the release it replaces would stay warm
   optional uint32 retain_workers = 11; // and the workers each of its groups would keep, as --retain-workers gave
   repeated string refusals = 12;    // what would refuse the deploy
   string retained = 13;             // what the release it replaces would keep, such as "1 worker to a group"
-  repeated DeployEnv env = 14;      // the variables and secrets it would get, by name, never by value (section 8.7)
+  repeated DeployEnv env = 14;      // the variables and secrets it would get, by name, never by value
+  map<string, string> metadata = 15; // the metadata it would record, as checked
+  repeated NamedValue places = 16;  // its places as a start would resolve them now (issue 1054)
+  repeated NamedValue vars = 17;    // its vars, likewise
+  string named_error = 18;          // why its named places and vars cannot be resolved now, when they cannot
+  repeated PlannedCommand commands = 19; // every command line it would run, as written and as a dry run resolves it (issue 1053)
+}
+
+// A command line a planned release would run (issue 1053): a managed
+// server's command, a service's or a declared command's run.
+message PlannedCommand {
+  string kind = 1;                  // server, service or command
+  string name = 2;                  // the service's or the command's; empty for a managed server's
+  string layer = 3;                 // where it was written
+  repeated string written = 4;      // the line as written, references in place
+  repeated PlannedLine lines = 5;   // as a dry run resolves it: one for each instance of a service whose instances' lines differ, else one; none when it would be refused
+  repeated string later = 6;        // each reference left as written, with when it is given its value, as "${input:day} is given when the command runs"
+  string error = 7;                 // why the line would be refused when it is prepared; empty otherwise
+  uint32 instances = 8;             // a service's instances
+}
+
+// One resolved line of a planned command.
+message PlannedLine {
+  optional uint32 instance = 1;     // the service's instance it is for, when the instances' lines differ
+  repeated string arguments = 2;
 }
 
 // A variable a planned release would get, and where it would come from.
@@ -713,30 +996,39 @@ message DeployEnv {
   string name = 1;
   string secret = 2;                // store/key for a secret, otherwise empty
   bool as_file = 3;                 // a secret delivered as the file NAME_FILE names
-  string layer = 4;                 // --env, [tool.muru.env], the release table, the previous release or passed from the daemon
+  string layer = 4;                 // --env, the application, [tool.muru.env], the release table or passed from the daemon
+  string place = 5;                 // the place whose path is the value, NAME: or NAME:SUBDIR, otherwise empty
+  string template = 6;              // the template the value is built from, as written, otherwise empty
+  string value = 7;                 // a template's value as it resolves now
+  string error = 8;                 // why a template has no value now, otherwise empty
 }
 
-// One of a planned release's settings and the layer it would come from
-// (section 3.3).
+// One of a planned release's settings and the layer it would come from.
 message DeploySetting {
   string key = 1;
   string value = 2;
   string layer = 3;                 // deploy flags, [tool.muru], the previous release or default
 }
 
-// Section 4.9: a directory of the release's own files, as --static gives it.
+// A directory of the release's own files, as --static gives it.
 message StaticDir {
   string path = 1;                  // the prefix, such as /static/
   string dir = 2;                   // the directory, relative to the source or absolute
 }
 
-// One environment variable: a value, or a secret reference.
+// One environment variable: a value, a secret reference, a place or a
+// template. A request may carry two entries of one name, the lower in the
+// precedence first, when the upper is a template that refers to its own
+// variable.
 message EnvEntry {
   string name = 1;
   string value = 2;                 // the value, when not a secret
   string secret_store = 3;          // the store, for a secret
   string secret_key = 4;            // the key, for a secret
   bool as_file = 5;                 // deliver the secret as a file named by NAME_FILE
+  string place = 6;                 // the place whose path is the value, NAME: or NAME:SUBDIR
+  string template = 7;              // the template the value is built from, otherwise empty
+  string input = 8;                 // the input of a command whose value it is; a release's own variable takes none
 }
 
 message ListReleasesRequest {
@@ -821,6 +1113,7 @@ message RemoveReleaseRequest {
   string release = 2;
   bool keep_logs = 3;               // leave its log and archives
   bool dry_run = 4;                 // only say what it would free
+  bool force = 5;                   // take it although applied files declare it (issue 926)
 }
 
 // A release a removal took, or would take.
@@ -852,7 +1145,7 @@ message RemoveReleasesResponse {
   repeated string data_kept = 7;    // parts outside the data directory, which a removal leaves
 }
 
-// Section 9.3: a canary rollout of a candidate release against the
+// A canary rollout of a candidate release against the
 // baseline that serves.
 message StartRolloutRequest {
   string app = 1;
@@ -862,11 +1155,12 @@ message StartRolloutRequest {
   uint64 max_p95_ms = 5;            // a gate: the candidate's p95 over the step; none when 0
   uint64 min_requests = 6;          // requests before the gates judge, 100 when 0
   bool approve_each_step = 7;       // wait for ResumeRollout before each step after the first
-  bool override_freeze = 8;         // start although an overlay freezes the application's deploys (section 9.6)
+  bool override_freeze = 8;         // start although an overlay freezes the application's deploys
   uint64 max_p99_ms = 9;            // a gate: the candidate's p99 over the step; none when 0
   uint64 max_worker_faults = 10;    // a gate: the candidate's worker crashes and timeout kills over the step
   uint64 max_queue_wait_p95_ms = 11; // a gate: the candidate's p95 wait for a worker thread; none when 0
   repeated string probes = 12;      // a gate: http or https URLs requested through the edge from each release by preview
+  string capacity = 13;             // own (the default, when empty): each release runs at its own size; shared: the two share the baseline's worker count, each sized by its share of the traffic
 }
 
 message RolloutStep {
@@ -894,6 +1188,11 @@ message Rollout {
   uint64 max_worker_faults = 17;
   uint64 max_queue_wait_p95_ms = 18;
   repeated string probes = 19;
+  string capacity = 20;             // own or shared
+  map<string, uint32> totals = 21;  // sharing capacity: the workers the two releases share, by worker group
+  map<string, uint32> baseline_workers = 22;  // the count the rollout has each group of the baseline at
+  map<string, uint32> candidate_workers = 23; // the count the rollout has each group of the candidate at
+  bool sizing = 24;                 // a step's workers are being put in place, its traffic not yet moved
 }
 
 message GetRolloutRequest {
@@ -914,14 +1213,14 @@ message RolloutControlRequest {
   bool override_freeze = 2;         // promote although an overlay freezes the application's deploys
 }
 
-// Blue/green (section 9.2): move all traffic to the release now.
+// Blue/green: move all traffic to the release now.
 message PromoteReleaseRequest {
   string app = 1;
   string release = 2;
-  bool override_freeze = 3;         // promote although an overlay freezes the application's deploys (section 9.6)
+  bool override_freeze = 3;         // promote although an overlay freezes the application's deploys
 }
 
-// Section 7.4: pin a group's worker count, so the autoscaler stands
+// Pin a group's worker count, so the autoscaler stands
 // aside, or let it decide again.
 message SetScaleRequest {
   string app = 1;
@@ -929,25 +1228,27 @@ message SetScaleRequest {
   string group = 3;                 // default when empty
   optional uint32 processes = 4;    // the count to pin
   bool unpin = 5;                   // let the autoscaler decide again
-  optional uint32 min_workers = 6;  // section 7.5: a floor until until_unix_ms, as a temporary schedule
+  optional uint32 min_workers = 6;  // a floor until until_unix_ms, as a temporary schedule
   optional uint32 max_workers = 7;  // and a ceiling with it
   uint64 until_unix_ms = 8;         // when the floor or the cap ends
   optional uint32 cap_workers = 9;  // issue 712: a cap until until_unix_ms, in place of a floor
 }
 
 message DashboardLoginRequest {
-  reserved 1;                       // was actions: the dashboard has none (ADR 0060)
+  reserved 1;                       // was actions: the dashboard has none
   reserved "actions";
   bool token = 2;                   // a session at once, as a bearer token for scripts, in place of a link
 }
 
 message ApplicationUrlsRequest {
   string app = 1;
+  string name = 2;                  // the name to build the URLs from, which a host routing the application must take; its own names when empty
 }
 
 message ApplicationUrlsResponse {
   string app = 1;
   repeated ApplicationUrl urls = 2; // best first: the default route, a canonical name, https
+  string unreachable = 3;           // why there are no URLs, when there are none
 }
 
 message ApplicationUrl {
@@ -997,7 +1298,7 @@ message AccessLogOverrides {
   uint32 reset = 2;                 // how many a reset put back
 }
 
-// A change in force (section 11.2).
+// A change in force.
 message AccessLogOverride {
   string mode = 1;
   string app = 2;                   // every application when empty
@@ -1018,7 +1319,7 @@ message ScaleStatus {
 }
 
 // One worker group's scaling: the policy, where it stands and what the
-// autoscaler saw and did last (section 7.3 and 7.4).
+// autoscaler saw and did last.
 message GroupScale {
   string group = 1;
   string mode = 2;                  // static, spare or target
@@ -1028,9 +1329,9 @@ message GroupScale {
   uint32 ready = 6;                 // workers the edge routes to
   bool pinned = 7;
   bool advisory = 8;
-  double slots_busy = 9;
-  double slots_total = 10;
-  double idle_workers = 11;         // idle worker equivalents; negative when short
+  optional double slots_busy = 9;   // unset until the group's first sample
+  optional double slots_total = 10; // likewise
+  optional double idle_workers = 11; // idle worker equivalents, negative when short; likewise
   optional double queue_wait_p95_ms = 12;
   string last_decision = 13;        // what the autoscaler did last and why
   uint64 last_decision_age_ms = 14;
@@ -1040,23 +1341,23 @@ message GroupScale {
   string policy = 18;               // the policy as one phrase
   uint64 scale_outs = 19;
   uint64 scale_ins = 20;
-  uint32 floor = 21;                // the fewest workers, with what schedules and overlays set (section 7.5)
+  uint32 floor = 21;                // the fewest workers, with what schedules and overlays set
   uint32 ceiling = 22;              // the most workers, likewise
   repeated string capacity_from = 23; // the overlays and schedules setting capacity now
   bool scale_in_held = 24;          // a schedule holds scale-in
-  optional double worker_cpu = 25;  // section 7.3: CPU seconds per wall second, as a share of what a worker can use
+  optional double worker_cpu = 25;  // cPU seconds per wall second, as a share of what a worker can use
   optional double gil_wait_p95_ms = 26;
   optional double loop_lag_p95_ms = 27;
   string bottleneck = 28;           // cpu, gil, io, heavy, loop, handoff, memory, gc, idle, none or waiting
   string diagnosis = 29;            // the bottleneck in words
   string advice = 30;               // the tuning it suggests for the next release, when any
-  optional double gc_share = 31;    // section 11.1: the share of the workers' time spent in garbage collection
-  optional double handoff_queue_wait_p95_ms = 32; // section 6.14: the wait for a thread of requests handed from ASGI to WSGI
+  optional double gc_share = 31;    // the share of the workers' time spent in garbage collection
+  optional double handoff_queue_wait_p95_ms = 32; // the wait for a thread of requests handed from ASGI to WSGI
   uint32 cap = 33;                  // issue 712: the most workers an overlay or a schedule allows now, 0 for none
   repeated string cap_from = 34;    // the overlays and schedules whose cap that is
 }
 
-// Section 9.1: pending, starting, warming, ready, draining, stopping,
+// Pending, starting, warming, ready, draining, stopping,
 // stopped and failed.
 message Release {
   string app = 1;
@@ -1076,12 +1377,12 @@ message Release {
   uint64 resource_version = 15;
   repeated Worker workers = 16;     // as its host last reported them; empty when no host runs
   uint64 retained_until_unix_ms = 17; // for a retained release, when it is stopped
-  string kind = 18;                 // workers or http (section 9.9)
+  string kind = 18;                 // workers, http or detour
   string profile = 19;              // the server of an http release
   uint32 instances = 20;            // instances of an http release's command
   repeated string command = 21;     // the command of an http release
-  repeated ReleaseMount mounts = 22; // named mounts beside the default one at / (section 6.7)
-  repeated ReleaseGroup groups = 23; // named worker groups beside the default one (section 7.1)
+  repeated ReleaseMount mounts = 22; // named mounts beside the default one at /
+  repeated ReleaseGroup groups = 23; // named worker groups beside the default one
   string detected_interface = 24;   // wsgi, asgi or grpc as the host settled it; empty until known
   uint32 websockets = 25;           // WebSockets open on its workers, as last sampled
   string python_version = 26;       // as probed when the release was resolved, as 3.13.9; empty when not probed
@@ -1090,13 +1391,36 @@ message Release {
   string environment = 29;          // the environment the daemon built for the release, when it builds one
   string build_when = 30;           // the build mode in force: auto, always or never
   string bytecode = 31;             // where bytecode goes: redirect with its directory, source (precompiled when detected), or off
-  repeated ServerInstance server_instances = 32; // an http release's instances while it runs (section 9.9)
+  repeated ServerInstance server_instances = 32; // an http release's instances while it runs
   bool host_running = 33;           // whether a host runs for it now; false for a stopped or dormant release
   uint64 disk_bytes = 34;           // what its environment, bytecode and logs take; set when asked for
   uint64 disk_freed_bytes = 35;     // what removing it would give back, less than disk_bytes when files are hard-linked elsewhere
-  repeated string instrumentation = 36; // its instrumentation modules, in order (section 6.15)
-  repeated GatePassed gates = 37;   // the gates it has passed, in order (section 9.12)
+  repeated string instrumentation = 36; // its instrumentation modules, in order
+  repeated GatePassed gates = 37;   // the gates it has passed, in order
   string traffic = 38;              // its shares of the routes that split traffic, where they differ from what serving implies (issue 759)
+  Detour detour = 39;               // a detour's run and traffic, for kind detour
+  map<string, string> metadata = 40; // what its deploy recorded of where its code came from
+  string notice = 41;               // on a deploy's answer: what its caller should be told, as that applied files declare the application and do not have this release (issue 933)
+  uint64 number = 42;               // its number among every release the daemon has held, which names its host's directories (issue 948); 0 for a detour
+  uint32 max_surge = 43;            // workers a group may run over its count while workers are swapped
+  uint32 max_unavailable = 44;      // workers a group may run under its count while workers are swapped
+  optional uint32 surge_allowance = 45; // the default group's surge allowance as last granted: its max_surge, or fewer; absent when no host runs
+  string surge_short = 46;          // what left that allowance short of max_surge: traffic, workers, memory or cpu; empty when nothing did
+  RestartStatus restart = 47;       // a restart of every worker under way, and how far it has got; absent when none is
+  optional uint32 initial_processes = 48; // the workers the default group starts with and keeps while the release takes no traffic; absent when that is its processes
+  repeated NamedValue places = 49;  // its places, Muru's and its named ones, as a start resolves them now (issue 1054)
+  repeated NamedValue vars = 50;    // its vars, likewise
+  string named_error = 51;          // why its named places and vars cannot be resolved now, when they cannot; they are then not listed
+}
+
+// One of a release's places or vars as a start resolves it now (issue
+// 1054), which the processes started after a change take.
+message NamedValue {
+  string name = 1;
+  string value = 2;                 // a place's absolute path, a var's text
+  string layer = 3;                 // where it came from: the project, [app.NAME.places] or [app.NAME.vars], the daemon's [places] or [vars], Muru for data, media, uploads and static, or a development run's own layer
+  string written = 4;               // what it was written as, when the value is built from it: a place given through another (research:datasets), a var's template; otherwise empty
+  bool undeclared = 5;              // given a binding or a value that the project does not declare
 }
 
 // A gate a release passed: a run of a command at a point in its life.
@@ -1113,6 +1437,12 @@ message ServerInstance {
   uint32 pid = 2;                   // 0 while it waits to be started again
   string address = 3;               // where it listens, as an upstream names it
   uint64 started_unix_ms = 4;       // when its process was started; 0 when not known
+  string state = 5;                 // running, starting (not yet answering its readiness probe), backoff (waiting to be started again), exited or failed (not started again)
+  uint64 next_start_unix_ms = 6;    // for an instance in backoff, when its next start is due; 0 otherwise
+  uint32 quick_exits = 7;           // its exits and failed starts in a row, each within stable_after of its start
+  optional uint64 memory_bytes = 8; // what its process group holds, as last measured; absent before it has been
+  string memory_measure = 9;        // the measure memory_bytes is in: pss on Linux, rss elsewhere
+  repeated ServiceExit exits = 10;  // its last exits, oldest first, kept across daemons
 }
 
 // A named mount of a release: a path served by another entrypoint in
@@ -1139,9 +1469,14 @@ message ReleaseGroup {
   uint32 sync_threads = 6;
   uint32 concurrency = 7;
   bool optional = 8;
-  repeated string hosts = 9;            // ADR 0033: the hosts the group takes, every host when empty
-  repeated string methods = 10;         // ADR 0033: the methods, upper case, every method when empty
-  repeated string mounts = 11;          // ADR 0033: the named mounts its workers serve, every mount when empty
+  repeated string hosts = 9;            // the hosts the group takes, every host when empty
+  repeated string methods = 10;         // the methods, upper case, every method when empty
+  repeated string mounts = 11;          // the named mounts its workers serve, every mount when empty
+  uint32 max_surge = 12;                // workers the group may run over its count while workers are swapped, its own or the release's
+  uint32 max_unavailable = 13;          // workers the group may run under its count while workers are swapped
+  optional uint32 surge_allowance = 14; // its surge allowance as last granted: its max_surge, or fewer; absent when no host runs
+  string surge_short = 15;              // what left that allowance short of max_surge: traffic, workers, memory or cpu
+  optional uint32 initial_processes = 16; // the workers the group starts with and keeps while the release takes no traffic; absent when that is its processes
 }
 
 message Worker {
@@ -1154,7 +1489,8 @@ message Worker {
 
 message ListEventsRequest {
   uint64 after = 1;                 // sequence number; 0 for the oldest kept
-  uint32 limit = 2;
+  uint32 limit = 2;                 // the first this many after it, 100 when 0
+  uint32 last = 3;                  // when set, the newest this many after it instead
 }
 
 message ListEventsResponse {
@@ -1162,10 +1498,11 @@ message ListEventsResponse {
 }
 
 message WatchEventsRequest {
-  uint64 after = 1;
+  uint64 after = 1;                 // sequence number; 0 for the oldest kept
+  uint32 last = 2;                  // when set, the newest this many after it first, not all
 }
 
-// Section 11.5: one stream of state changes.
+// One stream of state changes.
 message Event {
   uint64 sequence = 1;
   uint64 time_unix_ms = 2;
@@ -1181,6 +1518,39 @@ message ShutdownRequest {
 
 message ShutdownResponse {}
 
+// A restart of every worker of a release (RestartRelease).
+message RestartReleaseRequest {
+  string app = 1;                   // the one application of a run or a serve when empty
+  string release = 2;               // the application's serving release when empty
+  string group = 3;                 // one worker group; every group when empty
+  bool wait = 4;                    // answer once every marked worker has been replaced, or the wait is over
+  uint64 wait_timeout_ms = 5;       // how long to wait; ten minutes when 0
+  optional uint32 index = 6;        // for a managed server release: one instance, by its index; every instance when absent
+  bool force = 7;                   // for a managed server release: kill the instances at once, with no time to stop in
+}
+
+message CancelRestartRequest {
+  string app = 1;
+  string release = 2;               // the application's serving release when empty
+}
+
+// The answer to RestartRelease and CancelRestart.
+message RestartReleaseResponse {
+  string app = 1;
+  string release = 2;
+  repeated Worker workers = 3;      // the workers this call marked; for a cancel, those left as they were
+  RestartStatus restart = 4;        // the restart under way as the answer is given; absent when none is
+  bool instances = 5;               // the release runs a managed HTTP server: the workers are its instances, restarted one at a time, with pid 0 for one that had no process
+}
+
+// A restart of every worker under way: how far it has got.
+message RestartStatus {
+  uint32 total = 1;                 // the workers marked, or a managed server's instances
+  uint32 left = 2;                  // those not yet replaced, or not yet restarted and answering
+  uint64 started_unix_ms = 3;
+  string group = 4;                 // the one group it restarts; every group when empty
+}
+
 message DebugRequest {
   string app = 1;
   string release = 2;               // the application's current release when empty
@@ -1194,6 +1564,9 @@ message DebugResponse {
   repeated WorkerDebug workers = 1;
   string release = 2;               // the release asked
   string host_json = 3;             // for imports: the import report of the host's load, as the host sent it, when it did (issue 741)
+  repeated NamedValue places = 4;   // for inspect: the release's places as a start resolves them now (issue 1054)
+  repeated NamedValue vars = 5;     // for inspect: its vars, likewise
+  string named_error = 6;           // for inspect: why its named places and vars cannot be resolved now, when they cannot
 }
 
 // One worker's answer.
@@ -1222,7 +1595,7 @@ message ListOverlaysResponse {
   repeated OverlayInfo overlays = 1;
 }
 
-// An overlay as declared, with its state (section 9.10).
+// An overlay as declared, with its state.
 message OverlayInfo {
   string name = 1;
   bool active = 2;
@@ -1234,6 +1607,7 @@ message OverlayInfo {
   uint64 starts_unix_ms = 8;        // when its schedule's window begins, if that is to come; 0 otherwise
   string condition = 9;             // the named condition it follows, if any
   string condition_state = 10;      // that condition's state: firing, resolved or unknown
+  string deployment = 11;           // the deployment that owns it; none for one a detour or a command made for a time (issue 943)
 }
 
 message ControlOverlayRequest {
@@ -1265,21 +1639,46 @@ message UpgradeDaemonResponse {
   string version = 2;               // the version that binary reports
 }
 
+message RestartDaemonRequest {}
+
+message RestartDaemonResponse {
+  string executable = 1;            // the binary the daemon re-executes from
+}
+
 // A document as muructl apply reads it: TOML with [app.NAME.release.ID]
 // tables, source paths already absolute.
 message ApplyConfigRequest {
   string document = 1;
   bool dry_run = 2;                 // report the plan and change nothing
   bool prune = 3;                   // also remove what the document does not contain
-  bool override_freeze = 4;         // deploy releases of applications an overlay freezes (section 9.6)
+  bool override_freeze = 4;         // deploy releases of applications an overlay freezes
   bool hold = 5;                    // start the releases the apply adds and leave traffic where it is
   bool no_wait = 6;                 // return once those releases are recorded, without waiting for them to serve
   optional uint64 retain_ms = 7;    // how long a release the apply replaces stays warm; 30 minutes when absent
   optional uint32 retain_workers = 8; // the workers each of its groups keeps meanwhile; when absent 1, or 0 for a group whose min_workers is 0
+  repeated string documents = 9;    // the files a deployment to a document, each with its deployment key, in place of document (issue 936)
+  bool prune_all = 10;              // with prune: reach every deployment, those the documents do not name among them
+  bool remove_data = 11;            // also remove the data directory of each application the apply removes (issue 943)
+}
+
+message ListDeploymentsRequest {}
+
+// A named set of objects applied, pruned and removed together.
+message Deployment {
+  string name = 1;
+  repeated string apps = 2;         // the applications it owns
+  uint32 hosts = 3;
+  uint32 routes = 4;
+  uint32 others = 5;                // its upstreams, overlays, client classes, rate limits and conditions
+}
+
+message ListDeploymentsResponse {
+  repeated Deployment deployments = 1;
 }
 
 message DiffConfigRequest {
   string document = 1;
+  repeated string documents = 2;    // a deployment to a document, in place of document
 }
 
 // What an apply would do, or did. With errors nothing is applied.
@@ -1302,8 +1701,10 @@ message ConfigChange {
 
 message ExportConfigRequest {
   string app = 1;                   // one application, else all
-  bool effective = 3;               // routes as the active overlays leave them (section 9.10)
-  bool resolve_rollouts = 4;        // each rollout under way as where it stands (section 10.4)
+  bool effective = 3;               // routes as the active overlays leave them
+  bool resolve_rollouts = 4;        // each rollout under way as where it stands
+  string deployment = 5;            // only what this deployment owns, with its deployment key (issue 937)
+  string as_deployment = 6;         // write this deployment key at the top, for an application moving out of default
 }
 
 message ExportConfigResponse {
@@ -1313,7 +1714,7 @@ message ExportConfigResponse {
   uint64 time_unix_ms = 4;
   uint64 state_version = 5;         // the last event sequence number
   repeated string attributions = 6; // with effective: what each active overlay sets that is in force
-  repeated string layers = 7;       // with effective: each release setting and each route's limits, with the layer it came from (section 3.3)
+  repeated string layers = 7;       // with effective: each release setting and each route's limits, with the layer it came from
 }
 
 message ListHostsRequest {}
@@ -1333,16 +1734,17 @@ message Host {
   bool use_canonical_name = 8;
   bool default = 9;
   bool canonical_redirect = 10;       // other names are redirected to the canonical name
-  string max_body_size = 11;          // the host's own body limit, as configured (section 4.6)
+  string max_body_size = 11;          // the host's own body limit, as configured
   map<string, string> timeouts = 12;  // the host's own request timeouts, as configured
-  string access_log = 13;             // the host's own access log choice (section 11.2): on, errors or off
-  string compression = 14;            // "off" when the host turns compression off, "set" when it has other settings of its own (section 4.17)
-  string request_headers = 15;        // what the host removes from and sets on requests (section 4.7), as one phrase
+  string access_log = 13;             // the host's own access log choice: on, errors or off
+  string compression = 14;            // "off" when the host turns compression off, "set" when it has other settings of its own
+  string request_headers = 15;        // what the host removes from and sets on requests, as one phrase
   string response_headers = 16;       // what the host removes from, sets on and adds to responses, as one phrase
-  bool maintenance = 17;              // the edge serves the maintenance page for the host (section 4.12)
+  bool maintenance = 17;              // the edge serves the maintenance page for the host
   string access_log_format = 18;      // how the host's access records are written, when it says: json or combined
   string access_log_file = 19;        // the file in the log directory that takes the host's access records, when it names one
   string access_log_query = 20;       // what the host's access records keep of the query string, when it says: keep, mask or drop
+  string deployment = 21;             // the deployment that owns it (issue 943)
 }
 
 message ListRoutesRequest {}
@@ -1355,24 +1757,105 @@ message Route {
   string host = 1;
   string path = 2;
   string app = 3;                   // empty for a static route
-  string static_dir = 4;            // the directory, for a static route (section 4.9)
+  string static_dir = 4;            // the directory, for a static route
   string fallback_app = 5;          // the application behind a static route, when there is one
-  repeated TrafficShare traffic = 6; // the traffic policy's shares (section 9.4), empty without one
+  repeated TrafficShare traffic = 6; // the traffic policy's shares, empty without one
   bool sticky = 7;
   string hash_key = 8;              // the policy's key, when it names one
-  bool internal = 9;                // reachable only through internal redirects (section 4.10)
+  bool internal = 9;                // reachable only through internal redirects
   repeated string accept_redirects_from = 10; // other applications whose redirects may reach the route
-  string auth = 11;                 // "APP PATH" when an authentication sub-request guards the route (section 4.16)
-  string upstream = 12;             // the upstream that takes the requests (section 4.13), for an upstream route
+  string auth = 11;                 // "APP PATH" when an authentication sub-request guards the route
+  string upstream = 12;             // the upstream that takes the requests, for an upstream route
   string fallback_upstream = 13;    // the upstream behind a static route, when there is one
-  string upload = 14;               // multipart or raw when the edge receives uploads (section 4.11), with ", precheck"
-  string max_body_size = 15;        // the route's own body limit, as configured (section 4.6)
-  repeated string client_classes = 16; // the client classes the route takes (section 4.14); every request when empty
+  string upload = 14;               // multipart or raw when the edge receives uploads, with ", precheck"
+  string max_body_size = 15;        // the route's own body limit, as configured
+  repeated string client_classes = 16; // the client classes the route takes; every request when empty
   map<string, string> traffic_classes = 17; // a client class to the release, or upstream:NAME, that takes its requests
-  map<string, string> timeouts = 18; // the route's own request timeouts, as configured (section 4.6)
-  string compression = 19;          // "off" when the route turns compression off, "set" when it has other settings of its own (section 4.17)
-  string request_headers = 20;      // what the route removes from and sets on requests (section 4.7), as one phrase
+  map<string, string> timeouts = 18; // the route's own request timeouts, as configured
+  string compression = 19;          // "off" when the route turns compression off, "set" when it has other settings of its own
+  string request_headers = 20;      // what the route removes from and sets on requests, as one phrase
   string response_headers = 21;     // what the route removes from, sets on and adds to responses, as one phrase
+  string strip_prefix = 22;         // the leading part of the path the application lives under, as configured; none when empty
+  string deployment = 23;           // the deployment that owns it (issue 943)
+}
+
+message ListServicesRequest {
+  repeated string names = 1;        // only these; every service when empty
+  string app = 2;                   // only this application's services; every service when empty
+}
+
+message ListServicesResponse {
+  repeated ServiceStatus services = 1;
+  repeated string missing = 2;      // the names asked for that no service has
+}
+
+// A service: a named command the daemon keeps running.
+message ServiceStatus {
+  string name = 1;
+  string description = 2;
+  string state = 3;                 // the least healthy of its instances' states: failed, backoff, starting, stopping, exited, stopped or running
+  uint64 since_unix_ms = 4;         // when it came to be in that state
+  bool autostart = 5;               // whether it starts with the daemon
+  bool held = 6;                    // stopped by hand: it stays stopped until it is started by hand
+  uint32 instances = 7;             // the instances declared
+  uint32 running = 8;               // those running and ready
+  uint64 restarts = 9;              // starts that followed an exit the program made, since the daemon took the service up
+  repeated string command = 10;
+  string cwd = 11;
+  string user = 12;                 // whom the table names; empty for the service user
+  string restart = 13;              // the restart policy as a phrase
+  string readiness = 14;            // how an instance is known to be up, as a phrase
+  string stop_signal = 15;
+  uint64 stop_timeout_ms = 16;
+  string log = 17;                  // the file its instances' output is written to
+  string deployment = 18;           // the deployment that owns it
+  repeated ServiceInstance instance_list = 19;
+  string app = 20;                  // for a project's service, its application; the name is then APP/NAME
+  string release = 21;              // for a project's service, the release whose service runs
+  string liveness = 22;             // the check that a running instance still answers, as a phrase; empty when it has none
+}
+
+// One instance of a service.
+message ServiceInstance {
+  uint32 index = 1;
+  uint32 pid = 2;                   // 0 without a process
+  string state = 3;                 // stopped, starting, running, backoff, stopping, exited or failed
+  uint64 started_unix_ms = 4;       // when its process was started; 0 without one
+  uint64 next_start_unix_ms = 5;    // for an instance in backoff, when its next start is due; 0 otherwise
+  uint32 quick_exits = 6;           // its exits and failed starts in a row, each within stable_after of its start
+  repeated ServiceExit exits = 7;   // its last exits, oldest first, as the daemon has seen them since it started
+  optional uint64 memory_bytes = 8; // what its process group holds, as last measured; absent before it has been
+  string memory_measure = 9;        // the measure memory_bytes is in: pss on Linux, rss elsewhere
+}
+
+// An exit of a service's or a managed server's instance: one it made by
+// itself, or one for which it was stopped, for not answering or for its
+// memory.
+message ServiceExit {
+  uint64 unix_ms = 1;
+  string message = 2;               // how it ended and after how long
+}
+
+message ActOnServiceRequest {
+  string name = 1;
+  optional uint32 index = 2;        // one instance; every instance when absent
+  string action = 3;                // start, stop, restart or signal
+  optional uint64 timeout_ms = 4;   // for a stop: how long each instance has, in place of its stop_timeout
+  bool kill = 5;                    // for a stop: skip the stop signal
+  bool rolling = 6;                 // for a restart: one instance at a time, each ready before the next
+  string signal = 7;                // for a signal: its name, or reload for the service's reload_signal
+}
+
+message ActOnServiceResponse {
+  string name = 1;
+  repeated ServiceTouched instances = 2; // the instances it was done to
+  ServiceStatus service = 3;        // the service as the answer is given
+}
+
+// An instance a command acted on.
+message ServiceTouched {
+  uint32 index = 1;
+  uint32 pid = 2;                   // for a signal, the process it was sent to; 0 otherwise
 }
 
 message ListUpstreamsRequest {}
@@ -1381,7 +1864,7 @@ message ListUpstreamsResponse {
   repeated Upstream upstreams = 1;
 }
 
-// An HTTP upstream (section 4.13), as applied.
+// An HTTP upstream, as applied.
 message Upstream {
   string name = 1;
   repeated string addresses = 2;
@@ -1389,6 +1872,7 @@ message Upstream {
   bool tls = 4;
   string health_path = 5;           // the path probed, when one is
   bool trust_muru_headers = 6;
+  string deployment = 7;            // the deployment that owns it (issue 943)
 }
 
 // One release's share of a route's requests, in percent.
@@ -1408,6 +1892,7 @@ message TailLogsRequest {
   string host = 6;                  // with access: the file a virtual host names for its own records, when it names one
   bool edge = 7;                    // the edge process's own log, edge.log, instead of a release
   bool daemon = 8;                  // the daemon's own log, daemon.log, instead of a release
+  string service = 9;               // a service's log instead of a release
 }
 
 message LogLine {
@@ -1424,6 +1909,7 @@ message RunCommandRequest {
   map<string, string> inputs = 5;   // the declared command's inputs, by name
   map<string, string> secret_inputs = 6;  // inputs taken from a secret store, as STORE/KEY
   bool detach = 7;                  // start the run and answer with its id at once; it outlives the caller
+  uint64 stop_timeout_ms = 8;       // the grace after SIGTERM before a stopped run is killed; 0: the command's own
 }
 
 message ListCommandsRequest {
@@ -1581,7 +2067,7 @@ message LogArchive {
 
 message LogInfo {
   string name = 1;                  // its path relative to the log directory
-  string kind = 2;                  // access, edge, daemon, host, release, or commands for a command's runs' files
+  string kind = 2;                  // access, edge, daemon, host, release, service (with the service's name as release), or commands for a command's runs' files
   string app = 3;                   // the application of a release's log or a command's runs
   string release = 4;               // the release of a release's log; the command, for a command's runs
   repeated string hosts = 5;        // the virtual hosts that name this file
@@ -1715,4 +2201,5 @@ message ReloadConfigRequest {}
 
 message ReloadConfigResponse {
   string message = 1;               // what was reloaded
+  repeated string stale = 2;        // settings read at start that differ from what the daemon started with
 }
