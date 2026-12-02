@@ -98,7 +98,9 @@ class LocalSite:
     def admin_socket(self) -> str:
         """Ask muructl where this site's daemon has its admin socket, running or not."""
 
-        status = json.loads(muructl("daemon", "status", "--json", *self.daemon_flags()).stdout)
+        status = json.loads(
+            muructl("daemon", "status", "--json", *self.daemon_flags(), stopped_ok=True).stdout
+        )
 
         return str(status["socket"])
 
@@ -137,8 +139,18 @@ def listening(port: int) -> bool:
         return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
-def muructl(*arguments: str) -> subprocess.CompletedProcess[str]:
-    """Run the pinned muructl, and fail with what it said."""
+# What `muructl daemon status` exits with when no daemon is running, having
+# still said where its files would be.
+
+STOPPED = 3
+
+
+def muructl(*arguments: str, stopped_ok: bool = False) -> subprocess.CompletedProcess[str]:
+    """Run the pinned muructl, and fail with what it said.
+
+    With `stopped_ok`, the exit status of a status command for a daemon that
+    is not running is not a failure.
+    """
 
     result = subprocess.run(
         ["uv", "run", "--project", str(ROOT), "muructl", *arguments],
@@ -147,7 +159,7 @@ def muructl(*arguments: str) -> subprocess.CompletedProcess[str]:
         check=False,
     )
 
-    if result.returncode != 0:
+    if result.returncode != 0 and not (stopped_ok and result.returncode == STOPPED):
         raise SystemExit(
             f"muructl {' '.join(arguments[:2])} failed:\n{result.stdout}{result.stderr}"
         )
