@@ -5,7 +5,7 @@ import warnings
 
 from muruhosting_stubs.muruhosting.site.v1 import sources_pb2 as muruhosting__stubs_dot_muruhosting_dot_site_dot_v1_dot_sources__pb2
 
-GRPC_GENERATED_VERSION = '1.85.3'
+GRPC_GENERATED_VERSION = '1.85.4'
 GRPC_VERSION = grpc.__version__
 _version_not_supported = False
 

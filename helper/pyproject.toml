@@ -9,7 +9,7 @@ description = "The site helper of muru-hosting: an allowlisted proxy of muru.adm
 license = "Apache-2.0"
 requires-python = ">=3.15"
 dependencies = [
-    "grpcio>=1.85",
+    "grpcio>=1.85.4",
     "muru-hosting-stubs",
 ]
 

@@ -18,7 +18,7 @@ dependencies = [
     "wrapture[otel]>=1.0.0b5",
     "wrapture-instrumentation>=1.0.0b3",
     "wrapture-instrumentation-postgresql>=1.0.0b2",
-    "grpcio>=1.85",
+    "grpcio>=1.85.4",
     "muru-hosting-stubs",
     "unwrapt>=1.0.0a5",
 ]
@@ -36,7 +36,7 @@ dev = [
     "django-stubs>=6.1.2",
     # The site helper, so that its tests and the type check run from here.
     "muru-hosting-helper",
-    "grpcio-tools>=1.85.3",
+    "grpcio-tools>=1.85.4",
     "types-grpcio>=1.85.0.20261028",
 ]
 docs = [
