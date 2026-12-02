@@ -8,59 +8,70 @@ intended design. See the [specification index](index.md) for how it is
 maintained.
 ```
 
-## 8.1 The GitHub App
+## 8.1 Where code comes from
 
-One GitHub App, installed on the repositories (or organisations) whose
-code is deployed, covers sign-in, webhooks, fetching code and reporting
-back:
+Code is pushed to the hub and never pulled (ADR 0002). The hub fetches
+nothing from GitHub or anywhere else, has no GitHub App and takes no
+webhooks.
 
-- permissions: contents read, metadata read, deployments write, members
-  read (for the sign-in rules of section 5.1);
+- **A source archive is uploaded** to the hub's API (section 2.6) with a
+  token (section 5.9), by the command line tool (section 16) from a
+  developer's machine or from CI.
 
-- events: `push`, `workflow_run`, `installation`,
-  `installation_repositories`;
+- **The hub keeps the archive** in its data directory until the deploy
+  job has sent it to the site, and checks its digest and its size
+  against a limit that is a setting.
 
-- user authorisation, for sign-in.
+- **What the code is** comes with it: the commit, the branch, whether
+  the tree had uncommitted changes, and a description. The hub takes
+  these as stated by the caller, except from a trusted publisher, whose
+  commit and repository come from the token GitHub signed (section 8.5).
 
-## 8.2 Triggers
+## 8.2 How a deploy starts
 
-A site's trigger is one of:
+A deploy starts in one of these ways:
 
-- **push:** a push to the site's branch deploys its head commit.
+- **from a developer's machine:** `muructl hosting deploy` in the
+  project's directory, with the person's token.
 
-- **after CI:** a `workflow_run` that completed with success on the
-  site's branch, for a workflow the site names, deploys that run's
-  commit.
+- **from CI:** the same command in a workflow, with a deploy token for
+  the site, or as a trusted publisher with no stored secret (section
+  8.5). Running it after the tests is how a deploy waits for CI.
 
-- **from Actions:** a workflow step calls the hub's API with its GitHub
-  Actions OIDC token, whose audience is the hub's URL. The hub verifies
-  the token against GitHub's keys and checks its `repository`, `ref` and
-  `workflow_ref` claims against the site. No shared secret is involved.
+- **through MCP:** an assistant deploys an archive the tool has
+  uploaded, or asks for an earlier release again (section 10).
 
-- **by hand:** a member picks a commit on the site's page, or asks for one
-  through MCP.
+A site's policy, set by a member, says what a deploy may do:
+
+- whether traffic moves at once, as a canary, or only when a member
+  approves, which a project's own choice (section 16.3) can make
+  stricter and never looser;
+
+- whether a tree with uncommitted changes is refused, so that every
+  release of the site is a commit someone can look up;
+
+- whether deploys are taken from trusted publishers alone.
 
 ## 8.3 The deploy job
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant GH as GitHub
+  participant Tool as muructl hosting
   participant Hub
   participant Jobs as Hub jobs
   participant H as Site helper
   participant D as Site daemon
 
-  GH->>Hub: webhook (push or workflow_run)
-  Hub->>Hub: verify the signature, drop a repeated delivery, match the site
-  Hub-->>GH: 202
-  Hub->>Jobs: deploy job (site, commit)
-  Jobs->>GH: create a deployment, status in_progress
-  Jobs->>GH: the commit's tarball (installation token)
+  Tool->>Hub: upload the archive (token, digest, metadata)
+  Hub->>Hub: check the token, the role and the site's policy
+  Hub->>Jobs: deploy job (site, archive)
+  Hub-->>Tool: the deploy, to follow
   Jobs->>H: UploadSource
   Jobs->>H: PlanDeploy (refused: fail with Muru's reason)
   Jobs->>H: Deploy held, then WaitRelease
   H->>D: build the environment, run before_fork gates, start
+  Jobs->>H: RunCommand for each command asked for before traffic
   alt by the site's policy
     Jobs->>H: PromoteRelease (blue/green)
   else canary
@@ -68,30 +79,33 @@ sequenceDiagram
   else approval
     Jobs->>Hub: wait for a member to approve
   end
-  Jobs->>GH: deployment status success or failure, with the site's URL
+  Hub-->>Tool: each step, then serving or failed
   Jobs->>H: PruneReleases by plan, RemoveSource for sources no release uses
 ```
 
-- The webhook's signature is checked with the App's webhook secret, a
-  delivery seen before is dropped, and the answer is sent before any
-  work, since GitHub waits only ten seconds.
+- The upload is answered once the archive is stored and the job is
+  queued. The caller follows the deploy as a stream, or asks for its
+  state.
 
-- GitHub credentials stay in the hub. The site pod needs no access to
-  GitHub, and the code it receives has a known hash.
+- The site pod needs no access to where the code came from, and the code
+  it receives has a known hash.
 
 - The release id is Muru's next `rN`. The deploy request gives the
-  release its metadata: the commit, the deploy's description and the
-  hub's id for the deploy, with the branch, author and link once deploys
-  come from GitHub. Muru keeps it with the release, so its own views show
-  where a release's code came from, and the site's page reads it from
-  the release. The hub's deploy record keeps what Muru does not: who
-  asked, and how far the job got.
+  release its metadata: the commit, the branch, whether the tree was
+  clean, the deploy's description and the hub's id for the deploy, and
+  for a trusted publisher the repository and the workflow run. Muru
+  keeps it with the release, so its own views show where a release's
+  code came from, and the site's page reads it from the release. The
+  hub's deploy record keeps what Muru does not: who asked, and how far
+  the job got.
 
-- The site's migrations are its own: a `before_fork` gate in its
+- The site's migrations are its own. A `before_fork` gate in its
   `[tool.muru.commands]` runs before any worker forks, and a failure
-  fails the start before any traffic moves, which the hub reports.
+  fails the start before any traffic moves, which the hub reports. A
+  declared command the deploy names to run before traffic runs against
+  the held release, and its failure leaves traffic where it was.
 
-- One deploy job runs at a time for a site. A newer commit that arrives
+- One deploy job runs at a time for a site. A newer deploy that arrives
   while one runs waits behind it and replaces any older one waiting.
 
 ## 8.4 Other operations
@@ -110,3 +124,43 @@ sequenceDiagram
 | Metrics | `GetMetrics` read by the hub for its charts, or Prometheus scraping each site |
 | Custom domains | section 9 |
 | Recreate the pod (admin) | delete the pod; the Deployment makes another |
+
+## 8.5 Trusted publishing from CI
+
+A workflow in GitHub Actions deploys without a secret kept in GitHub, as
+PyPI's trusted publishing works. It is added after deploys with a token.
+
+- **A site names its trusted publishers:** a repository, kept with
+  GitHub's numeric ids for the repository and its owner as well as its
+  name, a workflow file, and optionally a branch and a GitHub
+  environment. The ids matter because a name that is given up can be
+  taken by someone else. A member with the right role adds and removes
+  them.
+
+- **The workflow** has `id-token: write` and runs `muructl hosting
+  deploy`. The tool sees that it is in a workflow, asks GitHub for the
+  workflow's OIDC token with the hub's address as its audience, and
+  gives it to the hub in exchange for a token.
+
+- **The hub verifies the token** against GitHub's published keys, which
+  it fetches and caches, checks its issuer, audience and expiry, and
+  matches its `repository_id`, `repository_owner_id`,
+  `job_workflow_ref`, `ref` and `environment` claims against the site's
+  publishers. A match gives a token that lasts minutes and can deploy to
+  that site and follow the deploy, and nothing else (section 5.9).
+
+- **The record is the claims:** the repository, the commit, the workflow
+  run and the person who started it go into the audit entry and the
+  release's metadata, so a release links to the run that made it.
+
+- **A publisher tied to a GitHub environment** takes that environment's
+  protection rules, its reviewers and its branches, as the gate on a
+  deploy, which the hub then need not have.
+
+- **The issuer is part of a publisher,** so another CI system that
+  signs such tokens can be added without changing the design.
+
+- **The hub has to be reachable** from the workflow's runner. Section
+  15.7 says how that is done for a hub on a laptop. The tests sign
+  tokens with a key of their own, since the issuer and its keys are
+  settings.

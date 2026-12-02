@@ -10,9 +10,13 @@ maintained.
 
 ## 5.1 Signing in
 
-Sign-in is through GitHub only, with the GitHub App's user authorisation
-(section 8.1) through django-allauth's GitHub provider. Who may sign in is
-an admin setting made of rules, any one of which admits a person:
+People sign in to the hub with accounts of its own (section 5.8). That
+is the hub's sign-in, and nothing in the design needs another (ADR 0002).
+
+Signing in with GitHub is a method that may be added beside it, through
+django-allauth's GitHub provider and an OAuth application that has no
+access to repositories. With it, who may sign in is an admin setting made
+of rules, any one of which admits a person:
 
 - a listed GitHub username;
 
@@ -25,14 +29,14 @@ an admin setting made of rules, any one of which admits a person:
 Membership is checked at each sign-in and refreshed on a schedule, so
 someone removed from a team loses access within that period. The first
 platform admin is named in the hub's settings; the others are listed
-users or members of a named admin team. For development, local accounts
-can stand in for GitHub sign-in (section 5.8).
+users or members of a named admin team.
 
 ## 5.2 Groups
 
 A group collects sites: a course, a team, a customer. It has leads
-(staff, team leads) and optionally a GitHub team it follows, so that its
-members are known without listing them.
+(staff, team leads) and its members, listed by an admin or a lead. With
+GitHub sign-in it may follow a GitHub team instead, so that its members
+are known without listing them.
 
 ## 5.3 Owners and entitlements
 
@@ -57,7 +61,7 @@ settings, then the group, then the account itself:
 - Lowering the number below what an account owns keeps its sites and
   refuses new ones.
 
-- A group's bulk creation gives each member of the group's team one site,
+- A group's bulk creation gives each member of the group one site,
   counted the same way.
 
 ## 5.4 Roles
@@ -65,9 +69,9 @@ settings, then the group, then the account itself:
 | Role | Held by | Can |
 | --- | --- | --- |
 | Platform admin | listed users, the admin team | everything: create and remove sites and groups, set entitlements, plans and quotas, set owners and members, change domains, recreate a site's pod, upgrade site images, read the audit log |
-| Group lead | named in the group | read every site in the group and its audit entries; create sites in the group when an admin allows it, in bulk from the group's GitHub team |
+| Group lead | named in the group | read every site in the group and its audit entries; create sites in the group when an admin allows it, in bulk for the group's members |
 | Site owner | the account a site counts against | what a member can, and set the site's members and viewers; create and remove its own sites only where its entitlements allow |
-| Site member | named on the site, or admitted by the site's repository rule (section 5.5) | deploy, promote, roll back, start and control rollouts, restart workers (Muru's rolling restart), run the site's declared commands, set maintenance, read logs, events, metrics and command runs, link the site to a repository, set the deploy trigger and policy, add custom domains within the site's number |
+| Site member | named on the site | deploy, promote, roll back, start and control rollouts, restart workers (Muru's rolling restart), run the site's declared commands, set maintenance, read logs, events, metrics and command runs, set the site's own settings and its deploy policy, name its trusted publishers (section 5.5), add custom domains within the site's number |
 | Site viewer | named on the site | read what members read |
 
 Creating and removing sites, quotas and pod-level actions are admin
@@ -85,10 +89,15 @@ it would refuse.
 
 ## 5.5 The repository rule
 
-A site linked to a repository may say that anyone with write access to
-the repository is a member. The hub asks GitHub at the moment of each
-action, never from a cached answer, and records which rule admitted the
-person.
+A repository is tied to a site by being named as one of its trusted
+publishers (section 8.5). The rule is then about a workflow, not a
+person: a deploy is admitted when the token GitHub signed for the
+workflow matches a publisher of the site, by the repository's and its
+owner's ids, the workflow, and the branch and environment where the
+publisher names them. The hub asks GitHub nothing but its signing keys,
+and records which publisher admitted the deploy.
+
+Having write access to a repository makes nobody a member of a site.
 
 ## 5.6 Plans
 
@@ -102,7 +111,9 @@ plan's Muru bounds.
 
 Every action records who took it, which rule admitted them, the site,
 the Muru call with its arguments (secrets redacted), the way it came (a
-page, the Actions API or MCP, with the client's name) and its outcome.
+page, the API or MCP, with the token and the client's name) and its
+outcome. For a trusted publisher, who took it is the publisher and the
+workflow run.
 The hub's audit log is the only record of the person, since Muru's
 events name the helper's user (section 11.2).
 
@@ -117,40 +128,51 @@ not recorded yet.
 
 ## 5.8 Local accounts
 
-For development, before a GitHub App exists, the hub can run with
-accounts of its own instead of GitHub sign-in.
+The hub's accounts are its own: a username and a password held by
+Django's own authentication.
 
-- **Sign-in is a setting,** `github` by default or `local`. With
-  `local`, people sign in with a username and password held by Django's
-  own authentication, and GitHub sign-in is not offered. The sign-in
-  rules of section 5.1 do not apply.
+- **Sign-in is a setting,** `local` by default. `github` is the method
+  of section 5.1, for when it exists.
 
 - **Accounts** are made by an admin, the first with `manage.py
-  createsuperuser` and the others through the Django admin site, which is
-  on with local sign-in and off by default otherwise. A superuser is a
-  platform admin.
+  createsuperuser` and the others on the hub's pages, or through the
+  Django admin site while those pages do not exist. The admin site is a
+  setting of its own. A superuser is a platform admin.
 
-- **Everything else is the same:** groups, owners, entitlements, roles,
-  plans and the audit log work on local accounts as on GitHub ones, and
-  the MCP server's sign-in (section 10.3) goes through the local sign-in
-  page.
+- **A person** changes their own password, and an admin can disable an
+  account, which ends its sessions and its tokens.
 
-- **GitHub is separate from sign-in.** Deploys from a repository,
-  webhooks and deployment statuses use the GitHub App's own credentials,
-  so they work with local sign-in once an App is configured. The
-  repository rule (section 5.5) and a group's GitHub team admit nobody,
-  since a local account has no GitHub identity.
+- **Groups, owners, entitlements, roles, plans and the audit log** work
+  on these accounts, and the MCP server's sign-in (section 10.3) and the
+  command line tool's (section 16.4) go through the same sign-in page.
 
-- **Without a GitHub App,** the parts that need one are not shown, and a
-  site is deployed from a directory on the hub's machine with `manage.py
-  deploy_site OWNER/NAME PATH`. It archives the directory and goes
-  through the same upload and deploy as a commit (section 8), recording
-  the commit when the directory is a git checkout with no uncommitted
-  changes.
+- **Development settings are separate from sign-in.** Deploying a
+  directory of the hub's own machine from a site's page, and `manage.py
+  deploy_site OWNER/NAME PATH`, are for a developer's machine (section
+  15.3) and are switched on by a setting of their own, never by the
+  sign-in method.
 
-- **It cannot go unnoticed:** with local sign-in, every page's header
-  says that the hub uses local accounts.
+## 5.9 Tokens
 
-- **GitHub sign-in without an App** admits nobody: the sign-in page says
-  that the hub has no GitHub App configured, and names the setting for
-  local accounts.
+Everything that is not a browser reaches the hub with a token: the
+command line tool, CI and an MCP client.
+
+| Token | Made by | Can | Lasts |
+| --- | --- | --- | --- |
+| Personal | a person, on their account page or by `muructl hosting login` | what the person can, narrowed to the sites, the tool sets and the read-only flag chosen when it is made | until its expiry, chosen when it is made |
+| Deploy | a member, on a site's page | deploy to that site and follow the deploy | until its expiry or its removal |
+| Publisher | the hub, for a workflow that matched a trusted publisher (section 8.5) | deploy to that site and follow the deploy | minutes |
+
+- **A token is shown once** and kept as a hash, with a prefix that says
+  which kind it is, so one found in a repository can be recognised.
+
+- **A token can only narrow.** A personal token is checked against the
+  person's role at the moment of each call, as section 10.3 describes,
+  so removing a person from a site ends what their tokens can do there.
+
+- **Every token is listed** where it was made, with when it was last
+  used, and can be revoked there. An admin can revoke any token.
+
+- **A deploy token is a secret someone has to keep,** in a CI system's
+  settings. It is how CI deploys until trusted publishing, which needs
+  none.

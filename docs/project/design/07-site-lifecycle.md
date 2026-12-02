@@ -20,7 +20,7 @@ sequenceDiagram
   participant H as Site helper
   participant D as Site daemon
 
-  Admin->>Hub: create site (name, owner, group, members, plan, repository)
+  Admin->>Hub: create site (name, owner, group, members, plan)
   Hub->>Hub: check the owner's entitlements
   Hub->>Jobs: create-site job
   Jobs->>K: apply namespace, quota, secrets, claims, config, Deployment, Service, Ingress, policy
@@ -40,9 +40,9 @@ sequenceDiagram
 An owner whose entitlements let it create its own sites starts the same
 job from its account page.
 
-The hello site goes through the same upload and deploy path as a commit
-from GitHub (section 8.3), so every new site proves that path before its
-owner first pushes, and a broken pipeline shows at creation.
+The hello site goes through the same deploy job as code its owner
+pushes (section 8.3), so every new site proves that path before its
+owner's first deploy, and a broken pipeline shows at creation.
 
 A release takes nothing from the release before it: its settings come
 from its own source and from what the hub's deploy request gives, so a
@@ -61,13 +61,14 @@ A small Muru application kept in this repository and built into an
 archive with the hub's image.
 
 - It shows the site's name, its hostname and the release serving
-  (`MURU_RELEASE`), and the steps to deploy from GitHub: install the App
-  on a repository, link it on the site's page, add `[tool.muru]`
-  settings, push.
+  (`MURU_RELEASE`), and the steps to deploy a project of the owner's
+  own: add `[tool.muru]` settings, sign in with `muructl hosting login`,
+  name the site with `muructl hosting link`, and run `muructl hosting
+  deploy`.
 
 - The hub fills in what it knows through environment variables on the
-  release: whether a repository is linked, whether the App can see it,
-  and the site's page in the hub.
+  release: the hub's address, the site's name as the tool takes it, and
+  the site's page in the hub.
 
 - It includes a minimal example project to copy. Until it does, the
   repository's `examples/` directory holds two: a Flask application and a
@@ -82,7 +83,7 @@ archive with the hub's image.
   switching before the green workers are ready ends the game. It is
   played with buttons, the keys 1 to 3 and S, or by tapping a worker.
 
-The hello site is release `r1`. The first push from GitHub becomes `r2`
+The hello site is release `r1`. The owner's first deploy becomes `r2`
 and the hello release is retained like any other, so a rollback works on
 a site's first day.
 

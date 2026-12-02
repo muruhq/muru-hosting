@@ -17,8 +17,9 @@ from outside it.
 1. **Sites on a laptop.** Each site is a Muru daemon of its own on the
    developer's machine, macOS or Linux, with the helper beside it under
    `muructl run` (section 15.3). This phase builds the helper's API, the
-   hub's accounts, sites, deploys from GitHub, live views, MCP server and
-   tracing, all against a real daemon, with no Kubernetes.
+   hub's accounts, sites, its own API, the command line tool, live views,
+   MCP server and tracing, all against a real daemon, with no
+   Kubernetes.
 
 2. **Sites in Kind.** The hub, still on the laptop, creates and removes
    sites in a local Kind cluster: the namespace, the Deployment, the
@@ -74,15 +75,15 @@ work on the helper and the hub.
 - **Tests** run against SQLite, with wrapture's pytest support for
   observing and standing in for collaborators (AGENTS.md).
 
-- **No GitHub needed to start:** with local sign-in and no GitHub App
-  (section 5.8), the hub runs from a fresh checkout after `manage.py
-  createsuperuser`, and sites are deployed from local directories with
-  `manage.py deploy_site`. Configuring an App adds deploys from GitHub
-  without changing how people sign in.
+- **Nothing outside the checkout is needed to start:** the hub runs
+  from a fresh checkout after `manage.py createsuperuser` (section 5.8),
+  and a site is deployed with the command line tool against the local
+  hub, or from a directory with `manage.py deploy_site` (`just deploy`),
+  which goes through the same deploy job.
 
-- **Webhooks** reach a laptop through `gh webhook forward` (the gh
-  extension cli/gh-webhook), which forwards a repository's deliveries to
-  the local hub's webhook path.
+- **Deploying from the hub's disk is a development setting,**
+  `HUB_DEPLOY_FROM_DISK`, which the `just` recipes turn on. It is off by
+  default, whatever the sign-in method.
 
 ## 15.3 Sites on a laptop
 
@@ -129,10 +130,10 @@ directories on the developer's machine, run as the developer's own user.
   it on its own beside `just hub`.
 
 - **Deploying a directory from a site's page** is offered only with
-  local sign-in, which stands for a developer's machine: the directory
-  is one of the hub's own machine, so anywhere else it would hand a
-  member every directory the hub can read. `just deploy` does the same
-  from the command line.
+  `HUB_DEPLOY_FROM_DISK` (section 15.2), which stands for a developer's
+  machine: the directory is one of the hub's own machine, so anywhere
+  else it would hand a member every directory the hub can read. `just
+  deploy` does the same from the command line.
 
 - **Deploys** go through the helper's `Sources` service and the admin
   API exactly as in a pod, since the helper and the daemon share the
@@ -140,7 +141,7 @@ directories on the developer's machine, run as the developer's own user.
 
 - **Tracing:** the hub exports to the viewer on the laptop (section
   14.4). The jobs worker and the helpers are to export there too, so that
-  one viewer shows a webhook, its job and the helper's calls together;
+  one viewer shows an upload, its job and the helper's calls together;
   section 14 says what is left before they do.
 
 The same arrangement runs on Linux, which lets CI test the helper
@@ -225,11 +226,8 @@ ingress guide describes.
   development manifests, without a backup.
 
 - **Address:** the hub answers at `hub.127-0-0-1.nip.io` through the
-  ingress controller, which is also the GitHub App's callback address
-  for development.
-
-- **Webhooks:** `gh webhook forward` sends deliveries to the hub's
-  address in the cluster.
+  ingress controller, which is the address the command line tool is
+  given.
 
 - **Tracing:** the viewer Deployment of section 14.4, reached with
   `kubectl port-forward`.
@@ -239,3 +237,45 @@ ingress guide describes.
 The commands for running the hub, the worker, local sites, the viewer
 and the Kind images are recipes in the `justfile`, added as the code
 they run is.
+
+## 15.7 Reaching a local hub from CI
+
+A workflow on GitHub's runners deploys by calling the hub (section 8.5),
+so trying that path needs a hub on a laptop, or in Kind, to be reachable
+from the internet for a while.
+
+- **A Cloudflare Tunnel** carries requests to the hub: `cloudflared`
+  connects out from the laptop, so no port is opened. A quick tunnel
+  gives a throwaway name with no account, which is enough to try a
+  workflow.
+
+- **Muru is to run the tunnel** as a listener that dials out
+  (muruhq/muru#481), started and stopped with the hub's run and trusted
+  as the only source of the forwarded host. Until it does, `cloudflared`
+  is run by hand against the run's port.
+
+- **The hub is told its public address** (`HUB_PUBLIC_URL`), since the
+  audience of a workflow's token is checked against it, and the name is
+  added to the hosts Django allows.
+
+- **Everything else is tested without it.** The checks on a workflow's
+  token take the issuer and its keys from settings, and the tests sign
+  tokens with a key of their own.
+
+## 15.8 The command line tool
+
+The tool (section 16) is a Rust project in `cli/`, built and tested with
+Cargo, with rustfmt and clippy in `just lint` and a job of its own in
+CI.
+
+- **Against a real hub.** Its tests run it against a hub under the test
+  suite's own server, with a local site behind it where a deploy is
+  followed to the end, as the helper's tests use a real daemon.
+
+- **Against the API's description.** The hub serves a description of its
+  API (section 2.6), and the tool's requests and the answers it expects
+  are checked against it, so a change to one that breaks the other fails
+  a test.
+
+- **`just deploy` uses it** once it can deploy, so the development path
+  is the one a member uses.

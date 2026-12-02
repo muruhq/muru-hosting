@@ -39,7 +39,8 @@ helper and the daemon (section 14.5).
 
   - instrumentation for `django`, `sqlite3` and `psycopg` (from
     wrapture-instrumentation-postgresql), `grpc` for the calls to site
-    helpers, and the HTTP client the hub uses for GitHub;
+    helpers, and the HTTP client the hub uses to fetch a CI issuer's
+    signing keys (section 8.5);
 
   - an `[otel]` table with `service_name = "muru-hosting-hub"` and the
     traces signal, leaving the endpoint to the environment
@@ -62,14 +63,14 @@ configure from outside, so the hub does:
 
 - every action of the service layer (section 10.1) is
   `@wrapture.observed`, with the site, the action and the kind of caller
-  (page, Actions API, MCP) as data, so a trace reads in the hub's own
+  (page, API, MCP) as data, so a trace reads in the hub's own
   terms whichever way the action came;
 
 - the functions of the Kubernetes module and of the client for site
   helpers are observed with the category `external`;
 
-- the webhook view marks verification, matching and enqueueing as
-  `wrapture.block`s.
+- the API's upload view marks checking the token, storing the archive
+  and enqueueing as `wrapture.block`s.
 
 Data never includes a secret, a token or a source archive's contents: the
 client for site helpers records no arguments at all.
@@ -111,9 +112,9 @@ enqueued it:
 
 - a job resumed after the worker restarts joins the same trace again.
 
-Once the worker is traced, a deploy reads as one trace: the request or
-webhook that asked for it, the job, its calls to GitHub and to the
-helper, and the steps between. This was seen to work, with the worker
+Once the worker is traced, a deploy reads as one trace: the request
+that asked for it, the job, its calls to the helper, and the steps
+between. This was seen to work, with the worker
 applying wrapture's configuration for itself, before being set aside for
 the two reasons above.
 
@@ -134,7 +135,7 @@ development and are lost when the viewer stops.
   replica of the published image at a pinned release tag
   (`ghcr.io/ctrlspice/otel-desktop-viewer`), with a ClusterIP Service for
   OTLP and the interface. The web Deployment and the jobs worker both
-  export to it, so a webhook's trace and the job it starts are seen
+  export to it, so an upload's trace and the job it starts are seen
   together, which a sidecar in either Deployment could not give. The
   interface is reached with
   `kubectl -n muru-hosting port-forward svc/otel-viewer 8000:8000`, never
@@ -150,7 +151,7 @@ development and are lost when the viewer stops.
 
 ## 14.5 What a trace needs from Muru
 
-A full trace of a deploy runs from the GitHub webhook through the hub and
+A full trace of a deploy runs from the upload through the hub and
 the jobs worker to the helper, the daemon and the release it starts.
 Today it stops at the hub's call to the helper, which is a span of the
 hub's and carries the trace's identity in its metadata. Section 11.1

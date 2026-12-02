@@ -2,8 +2,9 @@
 
 A hosting control plane on Kubernetes for Python web sites served by
 [Muru](https://github.com/muruhq/muru): each site in a pod of its own,
-deployed from GitHub as Muru releases, managed by the people it belongs
-to through a web interface and through their own AI assistant over MCP.
+deployed as Muru releases by pushing a project to it from where it is
+developed, and managed by the people it belongs to through a web
+interface, a command line tool and their own AI assistant over MCP.
 
 > **This is a proof of concept, not a product.** muru-hosting exists to
 > dogfood Muru with a real application, and to test and extend Muru's
@@ -48,14 +49,17 @@ concrete requirements:
 - **A site is a pod** in a namespace of its own, running the Muru daemon
   with a helper beside it that the control plane talks to over gRPC.
 
-- **Code comes from GitHub.** A push, a successful CI run or a step in a
-  GitHub Actions workflow deploys a commit as a new release, which Muru
-  starts beside the running one and switches traffic to by the site's
-  policy: at once, as a canary, or after a member approves it.
+- **Code is pushed to it.** A developer who runs a project with
+  `muructl run` ships it with `muructl hosting deploy`, the control
+  plane's command line tool, from their own machine or from a CI
+  workflow, which needs no stored secret. The project becomes a new
+  release, which Muru starts beside the running one and switches traffic
+  to by the site's policy: at once, as a canary, or after a member
+  approves it. Nothing is fetched from GitHub.
 
-- **People sign in with GitHub.** An admin decides who may sign in by
-  GitHub user, organisation or team, how many sites each account may
-  have, and what each person may do on each site.
+- **People sign in to the control plane itself.** An admin decides who
+  has an account, how many sites each account may have, and what each
+  person may do on each site.
 
 - **AI assistants manage sites over MCP.** A site member can connect the
   assistant on their own machine to the control plane and have it deploy,
@@ -67,8 +71,12 @@ full.
 
 ## Status
 
-Design only: there is no code yet. The design specification is the
-current intended design and changes as the work shows what Muru needs.
+Work in progress. Sites run on a developer's machine, each a Muru daemon
+of its own, with the control plane deploying to them and showing their
+releases, rollouts, logs and events. The command line tool, the API it
+uses and sites in Kubernetes are not built. The design specification is
+the current intended design and changes as the work shows what Muru
+needs, and the issues say what is done and what is next.
 
 ## Contributing
 

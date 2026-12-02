@@ -46,7 +46,11 @@ for a proof of concept that uses Muru rather than being it.
   else. Never run `muructl` from application code to change something,
   parse its output, read Muru's state store or scrape its dashboard. A
   need the admin API does not meet is a gap in Muru (below), not a reason
-  to go around it.
+  to go around it. The command line tool (section 16 of the
+  specification) is the one exception, since it runs on a developer's
+  machine beside their own `muructl`: it may run that `muructl` and read
+  its `--json` answers to check and describe a project, and changes
+  nothing through it.
 
 - The admin API's Python stubs are generated from the `.proto` files of
   the pinned Muru release, which `muructl proto export` writes out, never

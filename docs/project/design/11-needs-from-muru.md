@@ -31,6 +31,7 @@ Muru closes it. The pinned Muru release is 0.1.0a39.
 | [muruhq/muru#857](https://github.com/muruhq/muru/issues/857) | admin API calls joining the caller's trace, with the controller's work as spans | a deploy's trace through the daemon (section 14.5) |
 | [muruhq/muru#488](https://github.com/muruhq/muru/issues/488), [muruhq/muru#490](https://github.com/muruhq/muru/issues/490) | application services: a project's long-running processes, run with its release, and under `muructl run` (in 0.1.0a38) | the jobs worker as the hub's `jobs` service (sections 2.3 and 14.3) |
 | [muruhq/muru#869](https://github.com/muruhq/muru/issues/869) | on macOS, a worker surviving its first proxy lookup when the host imported `grpc`; documented in 0.1.0a39, not fixed | a traced helper on a laptop (section 14.5) |
+| [muruhq/muru#481](https://github.com/muruhq/muru/issues/481) | the edge reached through a Cloudflare Tunnel, a listener that dials out | a hub on a laptop reached by a CI workflow (section 15.7) |
 | [muruhq/muru#639](https://github.com/muruhq/muru/issues/639) | the edge forwarding W3C trace context | a page's trace starting at the edge |
 | [muruhq/muru#135](https://github.com/muruhq/muru/issues/135) | edge spans, deploys and rollouts exported over OTLP | the edge's and the controller's time in a trace |
 | [muruhq/muru#136](https://github.com/muruhq/muru/issues/136), [muruhq/muru#137](https://github.com/muruhq/muru/issues/137) | Muru's metrics and events over OTLP | metrics and events beside the traces, and for hosted sites (section 14.6) |
@@ -121,6 +122,26 @@ their numbers are kept, since issues here name them.
 15. **A rolling restart is not one call.** Closed: the hub calls
     `RestartRelease` (section 8.4,
     [muruhq/muru#871](https://github.com/muruhq/muru/issues/871)).
+
+16. **`muructl` runs no external subcommands,** so a tool built on Muru
+    cannot be a `muructl` command, and a project's settings have no
+    place for such a tool's own table
+    ([muruhq/muru#1145](https://github.com/muruhq/muru/issues/1145)).
+    The hub's command line tool is to be `muructl hosting` (section
+    16.2), and keeps its settings in `[tool.muru-hosting]` (section
+    16.3).
+
+17. **A project's settings and `muructl check`'s findings are text
+    only** without a daemon
+    ([muruhq/muru#1146](https://github.com/muruhq/muru/issues/1146)).
+    The tool reads and checks a project with the local `muructl` before
+    it uploads (section 16.5).
+
+18. **Nothing says what a project's source archive holds, and nothing
+    makes one**
+    ([muruhq/muru#1147](https://github.com/muruhq/muru/issues/1147)),
+    the client's half of item 1. The tool packs by rules of its own
+    until `muructl` does (section 16.5).
 
 ## 11.3 Needed for stage 1
 

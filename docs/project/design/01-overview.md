@@ -34,14 +34,15 @@ become a supported project.
 The design serves three uses, which give it concrete requirements:
 
 - **Your own set of sites:** one person or team deploying their own
-  applications from GitHub, with releases, rollouts and rollbacks.
+  applications from where they develop them, with releases, rollouts and
+  rollbacks.
 
 - **A small hosting service:** sites for different people, each isolated
   in its own namespace and managed by the people it belongs to.
 
 - **Teaching:** a university course where each student gets a site,
-  created in bulk by the staff, deployed by the student from their GitHub
-  repository, and visible to the course's staff.
+  created in bulk by the staff, deployed by the student from their own
+  machine or their repository's CI, and visible to the course's staff.
 
 ## 1.3 Principles
 
@@ -60,9 +61,15 @@ The design serves three uses, which give it concrete requirements:
   controller arrives with an admin listener of its own, the helper is
   removed and the hub does not change.
 
-- **GitHub is the identity and the source.** People sign in with GitHub,
-  who may sign in is a matter of GitHub users, organisations and teams,
-  and code comes from GitHub repositories through one GitHub App.
+- **Code is pushed, and the hosted site is a step in the Muru
+  workflow.** A developer runs a project with `muructl run` and ships it
+  with `muructl hosting deploy`, the hub's command line tool (section
+  16), from their own machine or from CI. The hub never fetches code, and
+  holds no credential for anyone's repository (ADR 0002).
+
+- **The hub has its own accounts.** People sign in to the hub itself.
+  Signing in with GitHub is a method that may be added, and no part of
+  the design depends on it (section 5.1).
 
 - **Every action is checked by the hub and recorded by the hub.** Muru
   sees every call as coming from the helper, so the hub's audit log is
@@ -77,10 +84,11 @@ flowchart TB
   admin([Platform admin])
   agent([Member's AI assistant])
   visitor([Visitor])
-  gh[(GitHub<br/>sign-in, repos,<br/>webhooks, deployments,<br/>Actions OIDC)]
+  dev([Developer's machine<br/>muructl run,<br/>muructl hosting])
+  ci[(CI<br/>GitHub Actions<br/>with OIDC)]
 
   subgraph hubns [Namespace muru-hosting]
-    hub["Hub: Django under muructl serve<br/>pages, API, webhooks, MCP"]
+    hub["Hub: Django under muructl serve<br/>pages, API, MCP"]
     jobs["Hub jobs: Django tasks worker"]
     db[(Postgres)]
   end
@@ -99,8 +107,8 @@ flowchart TB
   member --> hub
   admin --> hub
   agent -- MCP --> hub
-  hub <--> gh
-  gh -- webhooks --> hub
+  dev -- "API: archives, deploys" --> hub
+  ci -- "API: archives, deploys" --> hub
   hub --- db
   jobs --- db
   jobs -- "Kubernetes API" --> cluster
@@ -110,15 +118,16 @@ flowchart TB
 ```
 
 - **The hub** (section 2) is the control plane: a Django application with
-  the pages, the webhook endpoint, an API for GitHub Actions and the MCP
-  server, and a jobs worker that creates sites and deploys commits.
+  the pages, the API and the MCP server, and a jobs worker that creates
+  sites and deploys the code pushed to it.
 
 - **A site pod** (section 3) runs the Muru daemon with the site's
   releases, and the site helper (section 4), which the hub calls over
   gRPC.
 
-- **GitHub** is where people sign in (section 5) and where code comes
-  from (section 8).
+- **The command line tool** (section 16) is how code reaches the hub
+  (section 8), from a developer's machine or from CI, and how a member
+  operates a site from a terminal.
 
 ## 1.5 Stages
 

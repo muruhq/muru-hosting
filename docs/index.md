@@ -2,9 +2,10 @@
 
 muru-hosting is a hosting control plane on Kubernetes for Python web sites
 served by [Muru](https://github.com/muruhq/muru). Each site runs in a pod
-of its own, is deployed from GitHub as Muru releases, and is managed by
-the people it belongs to through a web interface and through their own AI
-assistant over MCP.
+of its own, is deployed as Muru releases by pushing a project to it from
+where it is developed, and is managed by the people it belongs to through
+a web interface, a command line tool and their own AI assistant over
+MCP.
 
 ```{admonition} A proof of concept
 :class: warning

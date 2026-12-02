@@ -29,8 +29,17 @@ this list in the same change.
 - Whether the web Deployment reads pod status directly with a read-only
   role, or only through the jobs' records (section 2.5).
 
-- A site whose code is an image rather than a repository, which stage 1
-  makes possible.
+- A site whose code is an image rather than a source archive, which
+  stage 1 makes possible.
+
+- Whether a workflow to copy, or a published action, should be given to
+  the teaching use, where each student would otherwise write their own
+  to deploy on a push (ADR 0002).
+
+- How the command line tool is given to people: release binaries, a
+  Homebrew formula, or a wheel on PyPI that carries the binary as
+  `muructl` itself is installed, which would put it beside `muructl` in
+  a project's environment.
 
 - Whether Muru's MCP server, which a member runs locally for `muructl
   run`, and the hub's should be one setup for the member's assistant, for

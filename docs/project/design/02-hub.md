@@ -13,9 +13,8 @@ serve` from an image built with `muructl build --deployment`.
 
 ## 2.1 Web
 
-- Pages for members, group leads and admins, the GitHub webhook
-  endpoint, a small JSON API for GitHub Actions (section 8.2) and the MCP
-  server (section 10).
+- Pages for members, group leads and admins, the API the command line
+  tool and CI use (section 2.6) and the MCP server (section 10).
 
 - Live views (events, logs, a rollout's progress, a command's output) are
   streamed to the browser from the helper's gRPC streams. A WSGI view
@@ -60,7 +59,7 @@ serve` from an image built with `muructl build --deployment`.
   hub uses SQLite (section 15.2).
 
 - **Data directory:** `muructl serve --data-dir` on a volume, for source
-  archives fetched from GitHub before they are sent to a site, and the
+  archives uploaded to the hub before they are sent to a site, and the
   hello site's built archive (section 7.2).
 
 ## 2.3 Jobs
@@ -74,8 +73,8 @@ Deployment of the same image, as Muru's Kubernetes guide runs a
 background worker, and the web Deployment runs no services
 (`MURU_SERVE_SERVICES=none`). Section 14.3 says how it is traced.
 
-- Creating a site, deploying a commit, adding a domain and removing a
-  site are jobs.
+- Creating a site, deploying an uploaded archive, adding a domain and
+  removing a site are jobs.
 
 - Each job records its steps, so a worker restarted in the middle resumes
   from the last finished one. The slow parts (builds, starts, gates)
@@ -91,9 +90,9 @@ background worker, and the web Deployment runs no services
   image before the Deployment moves to it, as Muru's Kubernetes guide
   describes.
 
-- **Secrets:** the GitHub App's private key and webhook secret, the
-  Django secret key and the database password, from Kubernetes Secrets
-  given as environment variables.
+- **Secrets:** the Django secret key and the database password, from
+  Kubernetes Secrets given as environment variables. The hub holds no
+  credential for GitHub.
 
 - **Replicas:** the web Deployment can run several replicas, since its
   state is in Postgres; the jobs worker runs one.
@@ -109,3 +108,52 @@ background worker, and the web Deployment runs no services
 - The web Deployment's ServiceAccount has none. It shows pod status from
   the jobs' records, or through a read-only role if that proves too slow
   (section 13).
+
+## 2.6 The API
+
+The hub's actions over HTTP, for the command line tool (section 16), CI
+and anything else a member writes. It is JSON over HTTPS beneath
+`/api/v1/`, with a token (section 5.9) in the `Authorization` header.
+
+- **Each call goes through the service layer** of section 10.1, as a
+  page's action does: the role is checked, the action is carried out and
+  the audit entry says that it came through the API and with which
+  token. The API can do nothing a page cannot.
+
+- **What it offers:**
+
+  - who the token is, and the sites it can see;
+
+  - a site's state, its releases and their metadata, and its settings
+    as a deploy would use them;
+
+  - uploading a source archive and starting a deploy of it (section
+    8.3), a deploy's state, and its steps as a stream;
+
+  - rollback, promotion, a rollout's control, restart, maintenance, the
+    declared commands and their runs;
+
+  - logs and events, as bounded reads and as streams;
+
+  - the exchange of a CI workflow's OIDC token for a deploy token
+    (section 8.5).
+
+- **An upload is a plain request body,** streamed to the hub's data
+  directory and never held in memory, with its SHA-256 given and
+  checked. A size limit is a setting, and an archive already held is not
+  stored twice.
+
+- **Streams are Server-Sent Events,** served through Muru's handoff as
+  the pages' are (section 2.1), so following a deploy holds no WSGI
+  thread.
+
+- **Sites' own objects are Muru's.** A release, an event or a command
+  run is given as `muru.admin.v1` gives it, in the JSON form of the
+  message, so the tool can print what `muructl` would (section 16.1).
+
+- **The version is in the path,** and the hub serves a description of
+  the API, which the tool's tests are checked against.
+
+- **JSON, not gRPC,** although the hub speaks gRPC to helpers: an upload
+  is naturally an HTTP body, Django serves it without another server,
+  and a workflow can call it with nothing but curl.

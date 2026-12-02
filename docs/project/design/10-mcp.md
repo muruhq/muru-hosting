@@ -10,8 +10,9 @@ maintained.
 
 The hub serves the Model Context Protocol, so a site member can set up
 the assistant on their own machine (Claude Code, Claude Desktop, any MCP
-client) to manage their sites: deploy a commit, watch the rollout, read
-the logs and events of a failing release, roll back.
+client) to manage their sites: deploy what the command line tool has
+uploaded, watch the rollout, read the logs and events of a failing
+release, roll back.
 
 ## 10.1 The server
 
@@ -34,15 +35,20 @@ the logs and events of a failing release, roll back.
   client to.
 
 - The initialize response's instructions carry a short model of the
-  hub's objects (site, release, rollout, the deploy triggers, what each
+  hub's objects (site, release, rollout, how a deploy starts, what each
   operation does to traffic), and the hub serves a skill a member can
-  install, teaching the loop: push, deploy, watch, check, roll back.
+  install, teaching the loop: deploy, watch, check, roll back.
+
+- An MCP tool cannot carry a source archive. The assistant runs
+  `muructl hosting deploy` on the member's machine to push code (section
+  16), and uses the tools to watch and to act on what is already at the
+  site.
 
 ## 10.2 Tool sets
 
 | Set | Tools | For |
 | --- | --- | --- |
-| Member | list sites, site status, releases with their commits, deploy a commit, deploy status, promote, roll back, rollout control, restart workers, maintenance, list and run declared commands, command output, logs, events, a metrics summary, custom domain status | site owners and members |
+| Member | list sites, site status, releases with their commits, deploy an uploaded archive or an earlier release again, deploy status, promote, roll back, rollout control, restart workers, maintenance, list and run declared commands, command output, logs, events, a metrics summary, custom domain status | site owners and members |
 | Viewer | the member set's reading tools | viewers, and any token made read-only |
 | Group lead | list the group's sites, their status, releases, logs and events | group leads |
 | Admin | create a site, set entitlements and members, recreate a pod, read the audit log | platform admins |
@@ -69,10 +75,11 @@ allows:
 Signing in follows the protocol's authorisation for remote servers. The
 hub is the authorisation server for its MCP endpoint, publishes its
 protected resource metadata, and runs OAuth 2.1 with PKCE, the person
-signing in as for the pages, through GitHub or with a local account
-(section 5.8), and choosing the token's scope on the consent page.
+signing in as for the pages (section 5.8), and choosing the token's
+scope on the consent page.
 
 For clients that cannot do that, a member makes a personal token on their
-account page, with a scope and an expiry. Every token is listed on the
-account page and can be revoked there. An admin can revoke any token, or
-switch an account's MCP access off, which ends its tokens at once.
+account page, with a scope and an expiry: the personal token of section
+5.9, which the command line tool uses too. An admin can revoke any token,
+or switch an account's MCP access off, which ends its tokens' use of
+MCP at once.
