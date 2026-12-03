@@ -187,6 +187,7 @@ deploy token may call:
 | `POST /rollout/ACTION` | `pause`, `resume`, `promote` or `abort` the rollout |
 | `POST /restart`, `POST /restart/cancel` | restart the serving release's workers one at a time, and stop that |
 | `POST /maintenance` | the maintenance page on or off, from JSON with `on` |
+| `POST /releases/prune` | remove the old releases and unused sources (section 8.6), from JSON with `keep` and `dry_run`; the answer lists what went and the bytes given back |
 | `GET /commands` | the commands the serving release declares |
 | `POST /commands/COMMAND/runs` | run one, with its `inputs` as JSON; 202 with the run's id and where to follow it |
 | `GET /runs`, `GET /runs/RUN` | the runs the daemon keeps; one run with the last `lines` it wrote |

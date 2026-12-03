@@ -249,3 +249,35 @@ def test_a_deploy_whose_command_fails_leaves_no_release_running(
     made = next(one for one in listed.json["releases"] if one["id"] == deploy["release"])
 
     assert made["state"] in {"draining", "stopped"}, made
+
+
+def test_old_releases_and_their_sources_are_removed_with_the_tool(
+    tool: Tool, running_site: RunningSite
+) -> None:
+    # The tests above left releases behind: one stopped by a failed deploy,
+    # and those that served before the newest.
+
+    before = {one["id"] for one in tool.run("release", "list", "--json").json["releases"]}
+    sources = running_site.site_dir / "sources"
+    held = {path.name for path in sources.iterdir()}
+    would = tool.run("release", "prune", "--keep", "0", "--dry-run", "--json")
+
+    assert would.status == 0, would.err
+    assert would.json["dry_run"] is True
+    assert would.json["removed"], would.json
+    assert {path.name for path in sources.iterdir()} == held
+
+    pruned = tool.run("release", "prune", "--keep", "0", "--json")
+
+    assert pruned.status == 0, pruned.err
+    assert pruned.json["removed"] == would.json["removed"]
+    assert pruned.json["sources"] == would.json["sources"]
+    assert "serving" in pruned.json["kept"].values()
+
+    # What the daemon and the site's directory hold now is what was said.
+
+    after = {one["id"] for one in tool.run("release", "list", "--json").json["releases"]}
+
+    assert after == before - set(pruned.json["removed"])
+    assert {path.name for path in sources.iterdir()} == held - set(pruned.json["sources"])
+    assert pruned.json["sources"], "a source of a removed release should have gone"

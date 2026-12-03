@@ -208,6 +208,17 @@ pub struct DeployArgs {
 enum ReleaseCommand {
     /// List the site's releases, newest first
     List,
+
+    /// Remove old releases, and the sources no release is left from
+    Prune {
+        /// How many of the newest to keep, beside the serving release and the one a rollback restores
+        #[arg(long, default_value_t = 3)]
+        keep: u32,
+
+        /// Say what would go, and remove nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -281,6 +292,9 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
         Action::Release {
             command: ReleaseCommand::List,
         } => commands::releases(&context),
+        Action::Release {
+            command: ReleaseCommand::Prune { keep, dry_run },
+        } => commands::prune(&context, keep, dry_run),
         Action::Rollback => commands::act(&context, "/rollback", None),
         Action::Promote { release } => commands::act(&context, &format!("/releases/{release}/promote"), None),
         Action::Rollout { command } => commands::rollout(&context, command),

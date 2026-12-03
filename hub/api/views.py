@@ -24,7 +24,7 @@ from google.protobuf.json_format import MessageToDict
 
 from hub.accounts.models import User
 from hub.api import description, stream
-from hub.hosting import callers, devices, live, services, tokens
+from hub.hosting import callers, devices, live, pruning, services, tokens
 from hub.hosting.models import AuditEntry, Deploy, Site, Token
 
 View = Callable[..., HttpResponse]
@@ -644,6 +644,37 @@ def maintenance(request: HttpRequest, token: Token, owner: str, name: str) -> Ht
         raise services.ActionRefused("Give on as true or false.")
 
     return _said(services.set_maintenance(_site(token, owner, name), turned, _person(token)))
+
+
+@endpoint("POST")
+def releases_prune(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Remove a site's old releases and unused sources, or with `dry_run` say what would go."""
+
+    given = _given(request)
+    dry_run = given.get("dry_run", False)
+
+    if not isinstance(dry_run, bool):
+        raise services.ActionRefused("Give dry_run as true or false.")
+
+    pruned = services.prune_releases(
+        _site(token, owner, name),
+        _whole(given, "keep", pruning.KEEP),
+        _person(token),
+        dry_run=dry_run,
+    )
+
+    return JsonResponse(
+        {
+            "message": pruned.said,
+            "dry_run": pruned.dry_run,
+            "keep": pruned.keep,
+            "removed": pruned.removed,
+            "not_removed": pruned.left,
+            "kept": pruned.kept,
+            "sources": pruned.sources,
+            "freed": pruned.freed,
+        }
+    )
 
 
 @endpoint("GET")

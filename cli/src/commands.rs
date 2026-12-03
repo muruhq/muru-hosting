@@ -919,6 +919,32 @@ pub fn releases(context: &Context) -> Result<u8> {
     Ok(0)
 }
 
+/// Remove the site's old releases, or say which would go.
+pub fn prune(context: &Context, keep: u32, dry_run: bool) -> Result<u8> {
+    let api = context.api()?;
+
+    if !dry_run {
+        context.announce();
+    }
+
+    let pruned = api.post(
+        &context.site_path("/releases/prune")?,
+        Some(&json!({"keep": keep, "dry_run": dry_run})),
+    )?;
+
+    if !context.print_json(&pruned) {
+        println!("{}", text(&pruned, "message"));
+
+        if let Some(kept) = pruned["kept"].as_object() {
+            for (release, why) in kept {
+                println!("  {release} is kept: {}", why.as_str().unwrap_or_default());
+            }
+        }
+    }
+
+    Ok(0)
+}
+
 /// Take an action on the site that the hub answers with a sentence.
 pub fn act(context: &Context, path: &str, given: Option<&Value>) -> Result<u8> {
     let api = context.api()?;

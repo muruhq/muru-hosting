@@ -24,6 +24,7 @@ urlpatterns = [
     path(f"{SITE}/restart", views.restart, name="api-restart"),
     path(f"{SITE}/restart/cancel", views.restart_cancel, name="api-restart-cancel"),
     path(f"{SITE}/maintenance", views.maintenance, name="api-maintenance"),
+    path(f"{SITE}/releases/prune", views.releases_prune, name="api-releases-prune"),
     path(f"{SITE}/commands", views.commands, name="api-commands"),
     path(f"{SITE}/commands/<str:command>/runs", views.command_runs, name="api-command-runs"),
     path(f"{SITE}/runs", views.runs, name="api-runs"),

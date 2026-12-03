@@ -90,6 +90,8 @@ def helper() -> Iterator[HelperClient]:
     double.rollout.returns(None)
     double.commands.returns([])
     double.command_runs.returns([])
+    double.prune_releases.returns(admin_pb2.RemoveReleasesResponse())
+    double.sources.returns([])
 
     def make(address: str, token: str) -> HelperClient:
         return double  # type: ignore[no-any-return]

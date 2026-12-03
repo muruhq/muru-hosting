@@ -13,7 +13,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from hub.accounts.models import Group, User
-from hub.hosting import live, services, tokens
+from hub.hosting import live, pruning, services, tokens
 from hub.hosting.models import Site, SiteMembership
 
 # The states of a release that traffic can be moved to: started and held,
@@ -118,6 +118,8 @@ def _site_context(request: HttpRequest, found: Site, feed: bool = True) -> dict[
         "audit": list(found.audit_entries.select_related("actor", "token")[:20]),
         "roles": [rule.label for rule in services.roles_on(request.user, found)],
         "may_operate": services.may_operate(request.user, found),
+        "may_prune": services.may_manage_access(request.user, found),
+        "keep_releases": pruning.KEEP,
         "may_manage_access": services.may_manage_access(request.user, found),
         "deploy_from_disk": settings.HUB_DEPLOY_FROM_DISK,
         "restart": restart,
@@ -291,6 +293,21 @@ def maintenance(request: HttpRequest, owner: str, name: str) -> HttpResponse:
     )
 
 
+@require_POST
+def prune(request: HttpRequest, owner: str, name: str) -> HttpResponse:
+    """Remove the site's old releases, keeping as many of the newest as the form says."""
+
+    def action(found: Site, actor: User) -> str:
+        given = request.POST.get("keep", "").strip()
+
+        if not given.isdecimal():
+            raise services.ActionRefused("Give how many releases to keep as a number.")
+
+        return services.prune_releases(found, int(given), actor).said
+
+    return _act(request, owner, name, action)
+
+
 def _operable_site(request: HttpRequest, owner: str, name: str) -> Site:
     """Find a site the signed-in person may act on, for a page that only they are shown."""
 
@@ -406,6 +423,8 @@ def run(request: HttpRequest, owner: str, name: str, run: int) -> HttpResponse:
             "started": _time(record.started_unix_ms),
             "output": "\n".join(shown.output),
             "may_operate": services.may_operate(request.user, found),
+            "may_prune": services.may_manage_access(request.user, found),
+            "keep_releases": pruning.KEEP,
         },
     )
 

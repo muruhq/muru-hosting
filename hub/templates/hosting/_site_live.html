@@ -110,6 +110,15 @@
   </tbody>
 </table>
 </div>
+{% if may_prune %}
+<form method="post" class="narrow-form" action="{% url 'site-prune' site.owner.get_username site.name %}" data-confirm="Remove the site's old releases? They cannot be brought back.">
+  {% csrf_token %}
+  <label for="keep">Older releases to keep</label>
+  <input type="number" id="keep" name="keep" value="{{ keep_releases }}" min="0" max="100" required aria-describedby="keep-says">
+  <p class="muted" id="keep-says">The serving release and the one a rollback restores are always kept, and are not counted in this number. The rest of the old releases are removed, with the sources only they used.</p>
+  <button type="submit" class="quiet">Remove old releases</button>
+</form>
+{% endif %}
 {% else %}
 <p class="empty">The site has no releases.</p>
 {% endif %}

@@ -24,10 +24,11 @@ from muruhosting_stubs.muru.admin.v1 import admin_pb2
 
 from hub.accounts.entitlements import entitlements_of
 from hub.accounts.models import Group, GroupMembership, User
-from hub.hosting import archives, audit, callers, tasks
+from hub.hosting import archives, audit, callers, pruning, tasks
 from hub.hosting.archives import Archive, archive_directory
 from hub.hosting.helper import HelperClient, HelperError
 from hub.hosting.models import APP, AuditEntry, Deploy, Site, SiteMembership, Token, site_name
+from hub.hosting.pruning import Pruned
 from hub.refusals import ActionRefused as ActionRefused
 from hub.refusals import NotPermitted as NotPermitted
 from hub.refusals import SiteUnreachable as SiteUnreachable
@@ -618,19 +619,16 @@ def _operate(
 
 
 def _no_deploy_under_way(site: Site) -> None:
-    """Refuse to move a site's traffic by hand while a deploy's job is at work on it.
+    """Refuse to change a site's releases by hand while a deploy's job is at work on it.
 
-    The job moves traffic itself when it gets there, so the two would
-    cross (specification section 8.3).
+    The job makes a release and moves traffic itself when it gets there,
+    so the two would cross (specification section 8.3).
     """
 
     deploy = tasks.under_way(site).order_by("pk").last()
 
     if deploy is not None:
-        raise ActionRefused(
-            f"Deploy {deploy.pk} is under way and moves the site's traffic itself. "
-            "Wait for it to end."
-        )
+        raise ActionRefused(f"Deploy {deploy.pk} is under way. Wait for it to end.")
 
 
 @observed(label="sites.roll_back")
@@ -714,6 +712,39 @@ def set_maintenance(site: Site, on: bool, actor: User | None = None) -> str:
         return f"The maintenance page is {'on' if on else 'off'}."
 
     return _operate(site, actor, rule, "maintenance", "on" if on else "off", call)
+
+
+@observed(label="sites.prune_releases")
+def prune_releases(
+    site: Site, keep: int, actor: User | None = None, dry_run: bool = False
+) -> Pruned:
+    """Remove a site's releases beyond the newest `keep`, and the sources that leaves unused.
+
+    The daemon never takes the release that serves or the one a rollback
+    restores. With `dry_run` nothing is changed or recorded, and the answer
+    is what would go. It is the owner's and an admin's to do, since what
+    goes cannot be brought back.
+    """
+
+    rule = _admit(site, actor, MANAGES)
+
+    if not 0 <= keep <= pruning.MAX_KEEP:
+        raise ActionRefused(f"Give how many releases to keep as 0 to {pruning.MAX_KEEP}.")
+
+    if dry_run:
+        return _ask(site, actor, lambda helper: pruning.prune(helper, keep, dry_run=True))
+
+    _no_deploy_under_way(site)
+    done: list[Pruned] = []
+
+    def call(helper: HelperClient) -> str:
+        done.append(pruning.prune(helper, keep))
+
+        return done[0].said
+
+    _operate(site, actor, rule, "prune-releases", f"keep {keep}", call)
+
+    return done[0]
 
 
 # What a canary's steps may be, and how long each may hold.

@@ -19,7 +19,7 @@ from django.db.models import QuerySet
 from django.tasks import task
 from django.utils import timezone
 
-from hub.hosting import audit
+from hub.hosting import audit, pruning
 from hub.hosting.helper import HelperClient, HelperError
 from hub.hosting.models import APP, Deploy, Site
 
@@ -236,6 +236,18 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
     if deploy.before_traffic or deploy.canary is not None:
         with wrapture.block("deploy:traffic", data={"strategy": deploy.strategy}):
             _move_traffic(deploy, helper)
+
+    # With the new release serving, the releases beyond those the hub keeps
+    # go, and their sources. A prune that fails is not the deploy's failure.
+    # The hub does this only until the daemon keeps a set number of
+    # releases itself (muruhq/muru#1157; #74 in this repository).
+
+    if deploy.strategy == "switch" and settings.HUB_KEEP_RELEASES:
+        with wrapture.block("deploy:prune", data={"keep": settings.HUB_KEEP_RELEASES}):
+            try:
+                pruning.prune(helper, settings.HUB_KEEP_RELEASES)
+            except HelperError:
+                pass
 
 
 def _run_before_traffic(deploy: Deploy, helper: HelperClient, name: str) -> None:

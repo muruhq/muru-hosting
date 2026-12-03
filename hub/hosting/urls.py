@@ -16,6 +16,7 @@ urlpatterns = [
     path(f"{SITE}restart/", views.restart, name="site-restart"),
     path(f"{SITE}restart/cancel/", views.cancel_restart, name="site-cancel-restart"),
     path(f"{SITE}maintenance/", views.maintenance, name="site-maintenance"),
+    path(f"{SITE}prune/", views.prune, name="site-prune"),
     path(f"{SITE}releases/<str:release>/promote/", views.promote, name="site-promote"),
     path(f"{SITE}releases/<str:release>/canary/", views.canary, name="site-canary"),
     path(f"{SITE}rollout/<str:action>/", views.rollout, name="site-rollout"),

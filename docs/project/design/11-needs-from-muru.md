@@ -165,6 +165,12 @@ their numbers are kept, since issues here name them.
     ([muruhq/muru#1156](https://github.com/muruhq/muru/issues/1156)).
     The tool names a project to `muructl` by its whole path (#67 here).
 
+22. **The daemon keeps every release until it is asked to prune.** A
+    hosted site has nobody to ask, so the hub prunes after each deploy
+    that serves (section 8.6)
+    ([muruhq/muru#1157](https://github.com/muruhq/muru/issues/1157);
+    #74 here).
+
 ## 11.3 Needed for stage 1
 
 Beyond muruhq/muru#146 and muruhq/muru#148, stage 1 (section 12) needs of
@@ -183,7 +189,7 @@ Muru:
   controller's container, since a build backend runs the site's code;
 
 - pruning of releases, environments and caches by policy, since a hosted
-  site cannot be pruned by hand;
+  site cannot be pruned by hand (item 22 of section 11.2);
 
 - a guide and manifests for a site of this shape, and its Compose
   equivalent for development.

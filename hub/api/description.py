@@ -116,6 +116,17 @@ CALLS = (
         "Turn the site's maintenance page on or off",
         takes={"on": "true or false (required)"},
     ),
+    Call(
+        "POST",
+        f"{SITE}/releases/prune",
+        "Remove the site's old releases and the sources no release is left from",
+        takes={
+            "keep": "How many of the newest releases to keep, beside the serving release and "
+            "the one a rollback restores; 3 where none is given",
+            "dry_run": "true to change nothing and say what would go",
+        },
+        answers={200: "What was removed, or would be, and the bytes given back"},
+    ),
     Call("GET", f"{SITE}/commands", "The commands the serving release declares"),
     Call(
         "POST",

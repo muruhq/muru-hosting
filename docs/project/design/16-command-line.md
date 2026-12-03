@@ -269,6 +269,7 @@ runs it. Run that way, its help and its errors name `muructl hosting`.
 | `deploy` | check, pack, upload and follow, with `--hold`, `--canary [STEPS]`, `--before-traffic COMMAND`, `--dry-run`, `--no-wait`, `--no-check` and `-m` |
 | `status`, `open` | the site's state; its address, or with `--hub-page` its page on the hub, in a browser |
 | `release list`, `rollback`, `promote RELEASE` | releases and where traffic goes |
+| `release prune --keep N` | remove old releases and unused sources (section 8.6), or with `--dry-run` say which would go |
 | `rollout`, `rollout start RELEASE`, `rollout pause`, `resume`, `promote`, `abort` | the site's rollout and its control |
 | `restart`, `restart --cancel`, `maintenance on`, `maintenance off` | the workers and the maintenance page |
 | `command list`, `command run NAME [INPUT=VALUE]...` | the declared commands; run one and show what it writes, exiting as it did |

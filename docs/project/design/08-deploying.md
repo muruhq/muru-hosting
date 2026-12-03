@@ -217,3 +217,39 @@ PyPI's trusted publishing works. It is added after deploys with a token.
   15.7 says how that is done for a hub on a laptop. The tests sign
   tokens with a key of their own, since the issuer and its keys are
   settings.
+
+## 8.6 Old releases and their sources
+
+Every deploy leaves a release on the site: the daemon's record of it, its
+environment, bytecode and log, and the helper's unpacked copy of its
+source. Removing them is a prune.
+
+- **The daemon decides which releases go.** The hub calls
+  `PruneReleases` with how many of the newest to keep. The daemon never
+  takes the release that serves, the one a rollback restores, or one
+  that is running or in a rollout, and keeps that many of the newest
+  that have not failed beside them.
+
+- **A source goes when no release is left from it.** After the releases
+  are removed the hub lists the releases the daemon still has and the
+  sources the helper keeps (`ListSources`), and removes each source
+  whose directory no remaining release names (`RemoveSource`). Two
+  deploys of the same archive share a source, which stays while either
+  release does.
+
+- **A deploy that serves prunes.** Once a deploy has moved traffic to
+  its release, its job prunes to `HUB_KEEP_RELEASES` (5 by default; 0
+  for never), so a site inside a storage limit does not fill. The calls
+  are on the deploy's audit entry. A prune that fails does not fail the
+  deploy. A deploy that holds its release or starts a canary prunes
+  nothing, since its release does not serve yet.
+
+- **By hand it is the owner's and an admin's,** from the site's page,
+  the API and the command line tool, with the number to keep (3 where
+  none is given, 100 at most). It is refused while a deploy is at work
+  on the site, and is in the audit log with what went. A dry run
+  changes nothing, records nothing and says what would go.
+
+- **What is not removed:** the hub's own copy of each uploaded archive
+  (#25), the rows of the deploys (#73), and the daemon's log archives of
+  releases that are gone.

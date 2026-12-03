@@ -26,6 +26,11 @@ CHUNK = 256 * 1024
 
 TIMEOUT = 15.0
 
+# How long removing releases or a source may take: environments and
+# sources are directories of many files.
+
+PRUNE_TIMEOUT = 120.0
+
 
 # The client's calls that change a site, each with the call it makes of the
 # helper: one of muru.admin.v1's, or the helper's own for a source. The audit
@@ -36,6 +41,8 @@ CHANGES = {
     "upload_source": "muruhosting.site.v1.Sources/UploadSource",
     "deploy": "muru.admin.v1.Admin/Deploy",
     "drain": "muru.admin.v1.Admin/DrainRelease",
+    "prune_releases": "muru.admin.v1.Admin/PruneReleases",
+    "remove_source": "muruhosting.site.v1.Sources/RemoveSource",
     "rollback": "muru.admin.v1.Admin/Rollback",
     "promote": "muru.admin.v1.Admin/PromoteRelease",
     "restart": "muru.admin.v1.Admin/RestartRelease",
@@ -278,6 +285,47 @@ class HelperClient:
             raise HelperError("stopping the release", error) from error
 
         return drained
+
+    @observed(label="helper.prune_releases", category="external", capture="none")
+    def prune_releases(self, keep: int, dry_run: bool = False) -> admin_pb2.RemoveReleasesResponse:
+        """Remove the site's releases beyond the newest `keep`, or say which would go."""
+
+        try:
+            report: admin_pb2.RemoveReleasesResponse = self._admin.PruneReleases(
+                admin_pb2.PruneReleasesRequest(app=APP, keep=keep, dry_run=dry_run),
+                metadata=self._metadata,
+                timeout=PRUNE_TIMEOUT,
+            )
+        except grpc.RpcError as error:
+            raise HelperError("removing old releases", error) from error
+
+        return report
+
+    @observed(label="helper.sources", category="external", capture="none")
+    def sources(self) -> list[sources_pb2.Source]:
+        """List the source directories the site's helper keeps, oldest first."""
+
+        try:
+            response = self._sources.ListSources(
+                sources_pb2.ListSourcesRequest(), metadata=self._metadata, timeout=TIMEOUT
+            )
+        except grpc.RpcError as error:
+            raise HelperError("listing the site's sources", error) from error
+
+        return list(response.sources)
+
+    @observed(label="helper.remove_source", category="external", capture="none")
+    def remove_source(self, name: str) -> None:
+        """Remove one of the site's source directories."""
+
+        try:
+            self._sources.RemoveSource(
+                sources_pb2.RemoveSourceRequest(name=name),
+                metadata=self._metadata,
+                timeout=PRUNE_TIMEOUT,
+            )
+        except grpc.RpcError as error:
+            raise HelperError(f"removing the source {name}", error) from error
 
     @observed(label="helper.rollback", category="external", capture="none")
     def rollback(self) -> admin_pb2.Release:
