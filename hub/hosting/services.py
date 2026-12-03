@@ -8,50 +8,126 @@ the same way (section 14.2).
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 import wrapture
 from django.conf import settings
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.urls import reverse
 from muruhosting_stubs.muru.admin.v1 import admin_pb2
 
-from hub.accounts.models import User
-from hub.hosting import tasks
+from hub.accounts.entitlements import entitlements_of
+from hub.accounts.models import Group, GroupMembership, User
+from hub.hosting import audit, tasks
 from hub.hosting.archives import Archive, archive_directory
 from hub.hosting.helper import HelperClient, HelperError
-from hub.hosting.models import APP, AuditEntry, Deploy, Site
+from hub.hosting.models import APP, AuditEntry, Deploy, Site, SiteMembership
+from hub.refusals import ActionRefused as ActionRefused
+from hub.refusals import NotPermitted as NotPermitted
 from hub.tracing import observed
 
+Rule = AuditEntry.Rule
 
-class ActionRefused(Exception):
-    """An action the hub will not take, with the reason to show the person."""
+
+# The rules that admit a person to each kind of action (specification section
+# 5.4), in the order they are tried: the first that holds is the one an
+# audit entry names, so an admin acting on a site of their own is recorded
+# as its owner.
+
+OPERATES = (Rule.SITE_OWNER, Rule.SITE_MEMBER, Rule.PLATFORM_ADMIN)
+MANAGES = (Rule.SITE_OWNER, Rule.PLATFORM_ADMIN)
+ADMINISTERS = (Rule.PLATFORM_ADMIN,)
 
 
 @observed(label="sites.visible_to")
 def sites_visible_to(user: User) -> QuerySet[Site]:
-    """List the sites a person may see: every site for a platform admin, else their own."""
+    """List the sites a person may see.
 
-    sites = Site.objects.select_related("owner")
+    Those are every site for a platform admin, and otherwise the sites they
+    own, those they are named on as a member or a viewer, and those in a
+    group they lead.
+    """
+
+    sites = Site.objects.select_related("owner", "group")
 
     if user.is_platform_admin:
         return sites
 
-    return sites.filter(owner=user)
+    if not user.is_active:
+        return sites.none()
+
+    return sites.filter(
+        Q(owner=user)
+        | Q(memberships__user=user)
+        | Q(group__memberships__user=user, group__memberships__lead=True)
+    ).distinct()
+
+
+def roles_on(user: User, site: Site) -> list[AuditEntry.Rule]:
+    """List every way a person stands on a site, the rights of a member first."""
+
+    if not user.is_active:
+        return []
+
+    named = SiteMembership.objects.filter(site=site, user=user).first()
+    leads = site.group_id is not None and (
+        GroupMembership.objects.filter(group_id=site.group_id, user=user, lead=True).exists()
+    )
+
+    held = {
+        Rule.SITE_OWNER: site.owner_id == user.pk,
+        Rule.SITE_MEMBER: named is not None and named.role == SiteMembership.Role.MEMBER,
+        Rule.PLATFORM_ADMIN: user.is_platform_admin,
+        Rule.GROUP_LEAD: leads,
+        Rule.SITE_VIEWER: named is not None and named.role == SiteMembership.Role.VIEWER,
+    }
+
+    return [rule for rule, holds in held.items() if holds]
 
 
 def may_operate(user: User, site: Site) -> bool:
     """Say whether a person may act on a site: deploy to it, roll it back and the rest.
 
-    Until sites have members and viewers of their own (specification section
-    5.4), that is the site's owner and a platform admin, who are also the
-    people who see it.
+    That is its owner, its members and a platform admin. A viewer and the
+    lead of its group see it and may not.
     """
 
-    return user.is_platform_admin or site.owner_id == user.pk
+    return any(rule in OPERATES for rule in roles_on(user, site))
+
+
+def may_manage_access(user: User, site: Site) -> bool:
+    """Say whether a person may name a site's members and viewers: its owner, or an admin."""
+
+    return any(rule in MANAGES for rule in roles_on(user, site))
+
+
+def _admit(site: Site, actor: User | None, allowed: tuple[AuditEntry.Rule, ...]) -> AuditEntry.Rule:
+    """Find the rule that lets a person take an action on a site, or refuse it.
+
+    With nobody behind it the action comes from a management command, run by
+    whoever has the hub's own machine.
+    """
+
+    if actor is None:
+        return Rule.MACHINE
+
+    roles = roles_on(actor, site)
+
+    for rule in allowed:
+        if rule in roles:
+            return rule
+
+    if allowed == ADMINISTERS:
+        raise NotPermitted("Only a platform admin may do that.")
+
+    if allowed == MANAGES:
+        raise NotPermitted("Only the site's owner or a platform admin may do that.")
+
+    raise NotPermitted("You may look at this site but not change it.")
 
 
 def find_site(slug: str) -> Site:
@@ -73,7 +149,8 @@ def register_local_site(
 
     The site's daemon and helper are already running (specification section
     15.3): the hub starts nothing, and deploys the hello site through the
-    helper as it does for any new site.
+    helper as it does for any new site. It is refused beyond the number of
+    sites the owner may have (section 5.3).
     """
 
     if Site.objects.filter(owner=owner, name=name).exists():
@@ -92,9 +169,18 @@ def register_local_site(
     )
     site.full_clean()
 
+    owned, allowed = Site.objects.filter(owner=owner).count(), entitlements_of(owner).max_sites
+
+    if owned >= allowed:
+        raise ActionRefused(
+            f"{owner.username} owns {owned} of the {allowed} sites the account may have. "
+            "An admin can raise the number on the account's page."
+        )
+
     with transaction.atomic():
         site.save()
-        deploy_hello(site)
+        deploy = deploy_hello(site)
+        _record(site, None, Rule.MACHINE, "create", "", "Deploying the hello site.", deploy=deploy)
 
     return site
 
@@ -117,8 +203,9 @@ def deploy_hello(site: Site) -> Deploy:
 def redeploy_hello(site: Site, actor: User | None = None) -> Deploy:
     """Deploy the hello site to a site again, as a new release."""
 
+    rule = _admit(site, actor, OPERATES)
     deploy = deploy_hello(site)
-    _record(site, actor, "deploy", "The hello site", "Queued.")
+    _record(site, actor, rule, "deploy", "The hello site", "Queued.", deploy=deploy)
 
     return deploy
 
@@ -132,10 +219,12 @@ def deploy_directory(
     With `hold` the release is started and traffic is left where it is, for
     a canary or for someone to serve it when they choose.
 
-    A person may ask for this only where the hub holds its own accounts, on
-    a developer's machine: anywhere else it would hand them every directory
+    A person may ask for this only where the hub is set to allow it, on a
+    developer's machine: anywhere else it would hand them every directory
     the hub can read.
     """
+
+    rule = _admit(site, actor, OPERATES)
 
     if actor is not None and not settings.HUB_DEPLOY_FROM_DISK:
         raise ActionRefused("This hub does not deploy directories of its own machine.")
@@ -155,7 +244,15 @@ def deploy_directory(
         description=f"From {directory}",
         hold=hold,
     )
-    _record(site, actor, "deploy", f"From {directory}", "Queued, held." if hold else "Queued.")
+    _record(
+        site,
+        actor,
+        rule,
+        "deploy",
+        f"From {directory}",
+        "Queued, held." if hold else "Queued.",
+        deploy=deploy,
+    )
 
     return deploy
 
@@ -205,55 +302,80 @@ def start_deploy(
 
 @observed(label="sites.forget")
 def forget_site(site: Site) -> None:
-    """Forget a site that runs on this machine, leaving its daemon as it is."""
+    """Forget a site that runs on this machine, leaving its daemon as it is.
+
+    Its audit entries are kept, and say which site they were about.
+    """
 
     if site.kind != Site.Kind.LOCAL:
         raise ActionRefused(f"{site.slug} does not run on this machine, so it cannot be forgotten.")
 
+    slug = site.slug
     site.delete()
+
+    audit.record(actor=None, rule=Rule.MACHINE, action="forget", subject=slug)
 
 
 def _record(
-    site: Site, actor: User | None, action: str, detail: str, message: str, succeeded: bool = True
+    site: Site,
+    actor: User | None,
+    rule: AuditEntry.Rule,
+    action: str,
+    detail: str,
+    message: str,
+    succeeded: bool = True,
+    calls: list[dict[str, object]] | None = None,
+    deploy: Deploy | None = None,
 ) -> None:
-    """Add an action to the audit log."""
+    """Add an action on a site to the audit log."""
 
-    AuditEntry.objects.create(
-        site=site,
+    audit.record(
         actor=actor,
-        via=AuditEntry.Via.PAGE if actor is not None else AuditEntry.Via.COMMAND,
+        rule=rule,
         action=action,
-        detail=detail[:255],
+        subject=site.slug,
+        site=site,
+        detail=detail,
         message=message,
         succeeded=succeeded,
+        calls=calls,
+        deploy=deploy,
     )
 
 
 def _operate(
     site: Site,
     actor: User | None,
+    rule: AuditEntry.Rule,
     action: str,
     detail: str,
     call: Callable[[HelperClient], str],
+    secret: Container[str] = (),
 ) -> str:
     """Make one call to a site's daemon for a person, record it, and return what came of it.
 
-    A call the daemon refuses, or a daemon that does not answer, is recorded
-    as a failure and refused with what it said.
+    The entry names the rule that admitted the person and the calls made of
+    the daemon, with their arguments and without the inputs named as
+    secret. A call the daemon refuses, or a daemon that does not answer, is
+    recorded as a failure and refused with what it said.
     """
 
     if not site.helper_address:
         raise ActionRefused("The site has no helper to ask.")
 
+    calls: list[dict[str, object]] = []
+
     try:
         with HelperClient(site.helper_address, site.helper_token) as helper:
-            message = call(helper)
+            recorder = audit.Recorder(helper, secret)
+            calls = recorder.calls
+            message = call(cast("HelperClient", recorder))
     except HelperError as error:
-        _record(site, actor, action, detail, str(error), succeeded=False)
+        _record(site, actor, rule, action, detail, str(error), succeeded=False, calls=calls)
 
         raise ActionRefused(f"{str(error)[:1].upper()}{str(error)[1:]}.") from error
 
-    _record(site, actor, action, detail, message)
+    _record(site, actor, rule, action, detail, message, calls=calls)
 
     return message
 
@@ -262,20 +384,24 @@ def _operate(
 def roll_back(site: Site, actor: User | None = None) -> str:
     """Move a site's traffic back to the release that served before."""
 
+    rule = _admit(site, actor, OPERATES)
+
     def call(helper: HelperClient) -> str:
         return f"Traffic is going back to release {helper.rollback().id}."
 
-    return _operate(site, actor, "roll-back", "", call)
+    return _operate(site, actor, rule, "roll-back", "", call)
 
 
 @observed(label="sites.promote")
 def promote(site: Site, release: str, actor: User | None = None) -> str:
     """Move a site's traffic to one of its releases."""
 
+    rule = _admit(site, actor, OPERATES)
+
     def call(helper: HelperClient) -> str:
         return f"Traffic is going to release {helper.promote(release).id}."
 
-    return _operate(site, actor, "promote", release, call)
+    return _operate(site, actor, rule, "promote", release, call)
 
 
 @observed(label="sites.restart")
@@ -286,6 +412,8 @@ def restart(site: Site, actor: User | None = None) -> str:
     request does not wait for the workers; the site's page shows how far
     the restart has got.
     """
+
+    rule = _admit(site, actor, OPERATES)
 
     def call(helper: HelperClient) -> str:
         app = helper.app()
@@ -301,12 +429,14 @@ def restart(site: Site, actor: User | None = None) -> str:
             "one at a time."
         )
 
-    return _operate(site, actor, "restart", "", call)
+    return _operate(site, actor, rule, "restart", "", call)
 
 
 @observed(label="sites.cancel_restart")
 def cancel_restart(site: Site, actor: User | None = None) -> str:
     """Stop a restart of a site's workers, leaving those not yet replaced as they are."""
+
+    rule = _admit(site, actor, OPERATES)
 
     def call(helper: HelperClient) -> str:
         left = len(helper.cancel_restart().workers)
@@ -314,19 +444,21 @@ def cancel_restart(site: Site, actor: User | None = None) -> str:
 
         return f"The restart is stopped; {were} left as they were."
 
-    return _operate(site, actor, "cancel-restart", "", call)
+    return _operate(site, actor, rule, "cancel-restart", "", call)
 
 
 @observed(label="sites.set_maintenance")
 def set_maintenance(site: Site, on: bool, actor: User | None = None) -> str:
     """Turn a site's maintenance page on or off."""
 
+    rule = _admit(site, actor, OPERATES)
+
     def call(helper: HelperClient) -> str:
         helper.set_maintenance(on)
 
         return f"The maintenance page is {'on' if on else 'off'}."
 
-    return _operate(site, actor, "maintenance", "on" if on else "off", call)
+    return _operate(site, actor, rule, "maintenance", "on" if on else "off", call)
 
 
 # What a canary's steps may be, and how long each may hold.
@@ -370,6 +502,7 @@ def start_rollout(
 ) -> str:
     """Start a canary: a held release takes a rising share of a site's requests, step by step."""
 
+    rule = _admit(site, actor, OPERATES)
     shares = parse_steps(steps)
 
     if not MIN_HOLD_SECONDS <= hold_seconds <= MAX_HOLD_SECONDS:
@@ -390,12 +523,14 @@ def start_rollout(
 
     detail = f"{release}: {','.join(map(str, shares))}% for {hold_seconds}s"
 
-    return _operate(site, actor, "rollout-start", detail, call)
+    return _operate(site, actor, rule, "rollout-start", detail, call)
 
 
 @observed(label="sites.control_rollout")
 def control_rollout(site: Site, action: str, actor: User | None = None) -> str:
     """Pause, resume, promote or abort a site's rollout."""
+
+    rule = _admit(site, actor, OPERATES)
 
     if action not in ROLLOUT_ACTIONS:
         raise ActionRefused(f"A rollout cannot be asked to {action}.")
@@ -405,7 +540,7 @@ def control_rollout(site: Site, action: str, actor: User | None = None) -> str:
 
         return ROLLOUT_ACTIONS[action].format(percent=rollout.percent, candidate=rollout.candidate)
 
-    return _operate(site, actor, f"rollout-{action}", "", call)
+    return _operate(site, actor, rule, f"rollout-{action}", "", call)
 
 
 @observed(label="sites.run_command", capture="none")
@@ -417,6 +552,7 @@ def run_command(site: Site, name: str, inputs: dict[str, str], actor: User | Non
     are not secret.
     """
 
+    rule = _admit(site, actor, OPERATES)
     ran = 0
 
     def call(helper: HelperClient) -> str:
@@ -454,7 +590,7 @@ def run_command(site: Site, name: str, inputs: dict[str, str], actor: User | Non
         if value
     )
 
-    _operate(site, actor, "command-run", f"{name} {shown}".strip(), call)
+    _operate(site, actor, rule, "command-run", f"{name} {shown}".strip(), call, secret)
 
     return ran
 
@@ -491,6 +627,8 @@ class _Everything(set[str]):
 def stop_command_run(site: Site, run: int, actor: User | None = None) -> str:
     """Stop a run of a site's command that is under way."""
 
+    rule = _admit(site, actor, OPERATES)
+
     def call(helper: HelperClient) -> str:
         record = helper.command_run(run)
 
@@ -501,7 +639,7 @@ def stop_command_run(site: Site, run: int, actor: User | None = None) -> str:
 
         return f"Run {run} of {record.name} is being stopped."
 
-    return _operate(site, actor, "command-stop", str(run), call)
+    return _operate(site, actor, rule, "command-stop", str(run), call)
 
 
 @dataclass(frozen=True)
@@ -598,3 +736,70 @@ def live_site(site: Site, feed: bool = True) -> LiveSite:
         commands=commands,
         command_runs=runs,
     )
+
+
+def _account(username: str) -> User:
+    """Find an account by its username, or refuse saying there is none."""
+
+    found = User.objects.filter(username=username).first()
+
+    if found is None:
+        raise ActionRefused(f"There is no account {username}.")
+
+    return found
+
+
+@observed(label="sites.set_access")
+def set_access(site: Site, username: str, role: str, actor: User | None = None) -> str:
+    """Name an account on a site as a member or a viewer, or change which it is."""
+
+    rule = _admit(site, actor, MANAGES)
+
+    if role not in SiteMembership.Role.values:
+        raise ActionRefused("Someone is named on a site as a member or as a viewer.")
+
+    user = _account(username.strip())
+
+    if user.pk == site.owner_id:
+        raise ActionRefused(f"{user.username} owns the site, which is more than being named on it.")
+
+    SiteMembership.objects.update_or_create(site=site, user=user, defaults={"role": role})
+    message = f"{user.username} is a {role} of {site.slug}."
+    _record(site, actor, rule, "access-set", f"{user.username} as {role}", message)
+
+    return message
+
+
+@observed(label="sites.remove_access")
+def remove_access(site: Site, username: str, actor: User | None = None) -> str:
+    """Take an account off a site, so that it is neither a member nor a viewer of it."""
+
+    rule = _admit(site, actor, MANAGES)
+    removed, _ = SiteMembership.objects.filter(site=site, user__username=username).delete()
+
+    if not removed:
+        raise ActionRefused(f"{username} is not named on {site.slug}.")
+
+    message = f"{username} is no longer named on {site.slug}."
+    _record(site, actor, rule, "access-remove", username, message)
+
+    return message
+
+
+@observed(label="sites.set_group")
+def set_group(site: Site, group: str, actor: User | None = None) -> str:
+    """Put a site in a group, whose leads then read it, or with no name take it out of its group."""
+
+    rule = _admit(site, actor, ADMINISTERS)
+    found = Group.objects.filter(name=group).first() if group else None
+
+    if group and found is None:
+        raise ActionRefused(f"There is no group {group}.")
+
+    site.group = found
+    site.save(update_fields=["group"])
+
+    message = f"{site.slug} is in the group {group}." if group else f"{site.slug} is in no group."
+    _record(site, actor, rule, "group-set", group, message)
+
+    return message

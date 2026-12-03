@@ -41,6 +41,14 @@ class Site(models.Model):
         help_text="The account the site counts against.",
     )
     name = models.CharField(max_length=40, validators=[site_name])
+    group = models.ForeignKey(
+        "accounts.Group",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="sites",
+        help_text="The group the site is in, whose leads read it.",
+    )
     kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.LOCAL)
     state = models.CharField(max_length=16, choices=State.choices, default=State.CREATING)
     state_message = models.TextField(
@@ -74,6 +82,35 @@ class Site(models.Model):
         """The site as people name it, OWNER/NAME."""
 
         return f"{self.owner.username}/{self.name}"
+
+
+class SiteMembership(models.Model):
+    """An account named on a site beside its owner, as a member or as a viewer.
+
+    A member does what the owner does to the site, short of saying who else
+    is on it; a viewer reads what a member reads (specification section
+    5.4).
+    """
+
+    class Role(models.TextChoices):
+        """What the account may do on the site."""
+
+        MEMBER = "member", "Member"
+        VIEWER = "viewer", "Viewer"
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="memberships")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="site_memberships"
+    )
+    role = models.CharField(max_length=16, choices=Role.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("role", "user__username")
+        constraints = (models.UniqueConstraint(fields=("site", "user"), name="site_member_once"),)
+
+    def __str__(self) -> str:
+        return f"{self.user.username} on {self.site.slug}"
 
 
 class Deploy(models.Model):
@@ -135,12 +172,11 @@ class Deploy(models.Model):
 
 
 class AuditEntry(models.Model):
-    """One action taken on a site: who took it, what it was and how it ended.
+    """One action taken through the hub: who took it, by what right, what it was and how it ended.
 
     The hub's record is the only one that names the person, since Muru's
-    events name the helper's user (specification section 5.7). This is the
-    start of that log: which rule admitted the person and the call's full
-    arguments are still to be recorded.
+    events name the helper's user (specification section 5.7). An entry
+    outlives its site, so it names what it was taken on in words as well.
     """
 
     class Via(models.TextChoices):
@@ -149,7 +185,35 @@ class AuditEntry(models.Model):
         PAGE = "page", "A page"
         COMMAND = "command", "A management command"
 
-    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="audit_entries")
+    class Rule(models.TextChoices):
+        """The rule that admitted whoever took the action.
+
+        These are the ways a person stands on a site or an account
+        (specification section 5.4). A viewer's admits no action, so no
+        entry names it; it is here because it is one of those ways.
+        """
+
+        PLATFORM_ADMIN = "platform-admin", "Platform admin"
+        SITE_OWNER = "site-owner", "Site owner"
+        SITE_MEMBER = "site-member", "Site member"
+        SITE_VIEWER = "site-viewer", "Site viewer"
+        GROUP_LEAD = "group-lead", "Group lead"
+        SELF = "self", "Their own account"
+        MACHINE = "machine", "The hub's own machine"
+
+    site = models.ForeignKey(
+        Site,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="audit_entries",
+        help_text="The site it was taken on; none for an account, a group or a site since removed.",
+    )
+    subject = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text="What it was taken on, in words: a site, an account or a group.",
+    )
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -158,9 +222,29 @@ class AuditEntry(models.Model):
         related_name="+",
         help_text="Who took the action; nobody for one taken on the hub's own machine.",
     )
+    rule = models.CharField(
+        max_length=16,
+        choices=Rule.choices,
+        blank=True,
+        help_text="The rule that admitted them; empty on entries made before it was recorded.",
+    )
     via = models.CharField(max_length=16, choices=Via.choices)
     action = models.CharField(max_length=32, help_text="The action, such as roll-back.")
-    detail = models.CharField(max_length=255, blank=True, help_text="What it was taken on.")
+    detail = models.CharField(max_length=255, blank=True, help_text="What it was taken with.")
+    calls = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="The calls made to the site's daemon for it, each with its arguments, "
+        "secrets left out.",
+    )
+    deploy = models.ForeignKey(
+        Deploy,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="audit_entries",
+        help_text="The deploy the action queued, whose job adds its calls to the entry.",
+    )
     succeeded = models.BooleanField(default=True)
     message = models.TextField(blank=True, help_text="What came of it, or why it failed.")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -170,4 +254,16 @@ class AuditEntry(models.Model):
         verbose_name_plural = "audit entries"
 
     def __str__(self) -> str:
-        return f"{self.site.slug} {self.action}"
+        return f"{self.subject} {self.action}"
+
+    @property
+    def calls_made(self) -> list[str]:
+        """The calls made to the site's daemon, each written as one line for a page."""
+
+        return [
+            "{}({})".format(
+                str(call.get("call", "")).rpartition("/")[2],
+                ", ".join(f"{name}={value!r}" for name, value in call.get("arguments", {}).items()),
+            )
+            for call in self.calls
+        ]

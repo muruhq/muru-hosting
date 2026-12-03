@@ -280,7 +280,7 @@ the pre-commit hook, and inserts the missing blank lines with `--fix`.
 | `just bootstrap` | Create the development environment and install the git hooks |
 | `just lint` | ruff, mypy and the repository text checks |
 | `just test` | The hub's tests, on SQLite unless `DATABASE_URL` names Postgres |
-| `just dev ARGS` | Run the hub under Muru at http://127.0.0.1:9080/ with local sign-in and its jobs worker, a service Muru runs beside it, migrating its database first; arguments go to `muructl run`, as in `just dev --open` |
+| `just dev ARGS` | Run the hub under Muru at http://127.0.0.1:9080/ with the development settings and its jobs worker, a service Muru runs beside it, migrating its database first; arguments go to `muructl run`, as in `just dev --open` |
 | `just hub ARGS` | The same without the jobs worker, so nothing is deployed |
 | `just worker` | Run the hub's jobs worker on its own, beside `just hub` |
 | `just migrate` | Apply the hub's migrations with its declared `migrate` command |
@@ -307,7 +307,7 @@ about this project belong in this file, not in that skill.
 
 | Path | Holds |
 | --- | --- |
-| `hub/` | The hub's Django project: `accounts/` for who signs in, `hosting/` for sites, with `manage.py` and its `[tool.muru]` settings at the root |
+| `hub/` | The hub's Django project: `accounts/` for accounts, groups and entitlements, `hosting/` for sites, who is on them and the audit log, with `manage.py` and its `[tool.muru]` settings at the root |
 | `helper/` | The site helper, a gRPC service Muru serves beside each site's daemon: the allowlisted proxy of `muru.admin.v1` and the Sources service |
 | `hello/` | The hello site, the project every new site is given as its first release |
 | `examples/` | A Flask and a FastAPI project to deploy to a site while working on the hub, each a project of its own |

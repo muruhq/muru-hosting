@@ -38,7 +38,7 @@ class Command(BaseCommand):
         except User.DoesNotExist:
             raise CommandError(
                 f"There is no account {username}. Make it first, with createsuperuser "
-                "or in the admin site."
+                "or on the hub's Accounts page."
             ) from None
 
         token = Path(options["token_file"]).read_text().strip()

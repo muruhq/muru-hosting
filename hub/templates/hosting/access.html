@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Who is on {{ site.slug }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{% url 'home' %}">Sites</a> / <a href="{% url 'site' site.owner.get_username site.name %}">{{ site.slug }}</a> /</p>
+<h1>Who is on {{ site.slug }}</h1>
+<p>A member deploys to the site, moves its traffic, restarts it and runs its commands. A viewer reads what a member reads and changes nothing.</p>
+<div class="scroll">
+<table>
+  <thead>
+    <tr><th>Account</th><th>As</th><th><span class="visually-hidden">Actions</span></th></tr>
+  </thead>
+  <tbody>
+    <tr><td>{{ site.owner.get_username }}</td><td>Owner</td><td></td></tr>
+    {% for membership in memberships %}
+    <tr>
+      <td>{{ membership.user.get_username }}{% if not membership.user.is_active %} <span class="state state-failed">Disabled</span>{% endif %}</td>
+      <td>{{ membership.get_role_display }}</td>
+      <td>
+        <form method="post" action="{% url 'site-access-remove' site.owner.get_username site.name membership.user.get_username %}" data-confirm="Take {{ membership.user.get_username }} off {{ site.slug }}?">
+          {% csrf_token %}
+          <button type="submit" class="link">Remove</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Name an account on the site</h2>
+<form method="post" action="{% url 'site-access-set' site.owner.get_username site.name %}" class="card row">
+  {% csrf_token %}
+  <div class="grow">
+    <label for="username">Username</label>
+    <input type="text" id="username" name="username" required autocomplete="off" spellcheck="false">
+  </div>
+  <div>
+    <label for="role">As</label>
+    <select id="role" name="role">
+      {% for value, label in roles %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <button type="submit">Name</button>
+  <p class="muted small check">Naming an account that is already on the site changes what it is on it.</p>
+</form>
+
+<h2>Group</h2>
+<p>{% if site.group %}The site is in the group {{ site.group.name }}, whose leads read it.{% else %}The site is in no group.{% endif %}</p>
+{% if user.is_platform_admin %}
+<form method="post" action="{% url 'site-access-group' site.owner.get_username site.name %}" class="card row">
+  {% csrf_token %}
+  <div class="grow">
+    <label for="group">The site's group</label>
+    <select id="group" name="group">
+      <option value="">No group</option>
+      {% for group in groups %}<option value="{{ group.name }}"{% if group == site.group %} selected{% endif %}>{{ group.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <button type="submit">Set the group</button>
+</form>
+{% endif %}
+<script src="{% static 'hub/confirm.js' %}" defer></script>
+{% endblock %}

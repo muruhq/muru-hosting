@@ -64,6 +64,29 @@ settings, then the group, then the account itself:
 - A group's bulk creation gives each member of the group one site,
   counted the same way.
 
+### 5.3.1 How entitlements are held and resolved so far
+
+- **The defaults are settings** of the hub, read from the environment:
+  `HUB_ENTITLEMENT_SITES`, `HUB_ENTITLEMENT_CREATES_SITES`,
+  `HUB_ENTITLEMENT_REMOVES_SITES`, `HUB_ENTITLEMENT_PLAN`,
+  `HUB_ENTITLEMENT_CUSTOM_DOMAINS` and `HUB_ENTITLEMENT_MCP_ACCESS`.
+
+- **A group and an account each hold the same fields,** any of them left
+  empty to take the level above's. An admin sets them on the group's and
+  the account's pages, and an account's own page shows each value with
+  the level that set it.
+
+- **An account in several groups** has the most any of them gives: the
+  largest number, and a switch on if one group turns it on. A plan has no
+  order, so the first group by name that names one decides.
+
+- **Only the number of sites is acted on.** Registering a site (section
+  15.3) is refused beyond the owner's number. The others are held and
+  shown for what will read them: creating and removing its own sites
+  wait on the hub creating sites at all (section 6), the plan on plans
+  (section 5.6), custom domains on section 9 and MCP access, with its
+  tool sets, on section 10. Giving a site a new owner is not built.
+
 ## 5.4 Roles
 
 | Role | Held by | Can |
@@ -80,12 +103,46 @@ remove its own sites.
 
 ### 5.4.1 What is checked so far
 
-Sites have no members or viewers yet. A site is seen by its owner and by
-platform admins, and the same people may act on it. The two questions are
-asked separately all the same, by `sites_visible_to` and `may_operate` in
-the service layer: a page answers 404 for a site the person may not see
-and 403 for an action on one they may only look at, and shows no action
-it would refuse.
+Every action of the service layer finds the rule that admits whoever
+asked before it does anything, and refuses without one. A page answers
+404 for a site or a group the person may not see and 403 for an action
+they have no right to, and shows no action it would refuse.
+
+- **Seeing a site** (`sites_visible_to`): its owner, the accounts named
+  on it as members or viewers, the leads of its group, and platform
+  admins. Reading a site's state, releases, log, events, command runs and
+  activity asks only this.
+
+- **Acting on a site** (`may_operate`): its owner, its members and
+  platform admins. That covers deploying, rollback, promotion, rollouts,
+  restarts, maintenance and the declared commands and their runs.
+
+- **Saying who is on a site** (`may_manage_access`): its owner and
+  platform admins name its members and viewers, on a page of the site's
+  own. Only a platform admin puts a site in a group.
+
+- **Groups:** a platform admin makes and removes groups, sets what they
+  give their members and names their leads. A lead sees the group, lists
+  and removes its members, and reads its sites.
+
+- **Accounts:** a platform admin makes accounts, disables and enables
+  them, gives one a new password, makes one a platform admin and sets its
+  entitlements. Nobody disables or demotes the account they are signed in
+  with. A person changes their own password.
+
+- **A disabled account** stands on nothing: it keeps its sites and its
+  places on sites and in groups, and none of them admits it.
+
+- **A management command** is run by whoever has the hub's own machine,
+  and is admitted as that.
+
+Where several rules would admit a person, the entry names the first of
+owner, member and platform admin, so an admin acting on a site of their
+own is recorded as its owner.
+
+Not checked, because what they guard is not built: a lead creating sites
+in the group, an owner creating or removing its own sites, deploy policy,
+trusted publishers, custom domains and the pod-level actions.
 
 ## 5.5 The repository rule
 
@@ -119,12 +176,38 @@ events name the helper's user (section 11.2).
 
 ### 5.7.1 What is recorded so far
 
-Each action on a site adds an entry with who took it (nobody, for a
-management command run on the hub's machine), whether it came from a page
-or a command, the action, what it was taken on, whether it succeeded and
-what came of it. A site's page lists its latest entries as its activity.
-Which rule admitted the person and the Muru call with its arguments are
-not recorded yet.
+Each action adds an entry, whether it was taken on a site, an account or
+a group:
+
+- **Who took it,** or nobody for a management command run on the hub's
+  machine, and whether it came from a page or a command.
+
+- **The rule that admitted them:** platform admin, site owner, site
+  member, group lead, their own account (a person changing their own
+  password) or the hub's own machine.
+
+- **What it was taken on,** in words as well as by the site, so that an
+  entry outlives a site that is forgotten.
+
+- **The action,** what it was given, whether it succeeded and what came
+  of it.
+
+- **The calls made of the site's daemon,** each by its name in
+  `muru.admin.v1` (or the helper's own, for a source) with the arguments
+  the hub gave it. Only calls that change the site are kept, and a call
+  the daemon refused is kept with the failure. A command's inputs lose
+  the values of those it declares secret, an environment is kept by its
+  names alone, and a source archive by its size. A deploy's entry is made
+  when the deploy is queued and gains the calls of its job as the job
+  makes them.
+
+A site's page lists its latest entries as its activity, to everyone who
+sees the site, and a platform admin reads the whole log on a page of its
+own. A password is never in an entry.
+
+Not recorded, because what they come from is not built: the API and MCP
+as ways an action came, the token and the client's name, and a trusted
+publisher with its workflow run. Reading is not recorded.
 
 ## 5.8 Local accounts
 
@@ -135,12 +218,17 @@ Django's own authentication.
   of section 5.1, for when it exists.
 
 - **Accounts** are made by an admin, the first with `manage.py
-  createsuperuser` and the others on the hub's pages, or through the
-  Django admin site while those pages do not exist. The admin site is a
-  setting of its own. A superuser is a platform admin.
+  createsuperuser` and the others on the hub's pages. A superuser is a
+  platform admin.
 
-- **A person** changes their own password, and an admin can disable an
-  account, which ends its sessions and its tokens.
+- **The Django admin site is a setting of its own,** `HUB_ADMIN_SITE`,
+  off by default since the hub's pages make accounts and groups, and
+  turned on by the `just` recipes for a development run.
+
+- **A person** changes their own password, which signs them out
+  everywhere else, and an admin can disable an account, which ends its
+  sessions and its tokens. An admin can also give an account a new
+  password, for a person who has lost theirs.
 
 - **Groups, owners, entitlements, roles, plans and the audit log** work
   on these accounts, and the MCP server's sign-in (section 10.3) and the

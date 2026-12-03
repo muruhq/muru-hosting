@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Groups{% endblock %}
+{% block content %}
+<h1>Groups</h1>
+{% if groups %}
+<div class="scroll">
+<table>
+  <thead>
+    <tr><th>Group</th><th>What it is</th><th>Members</th><th>Sites</th></tr>
+  </thead>
+  <tbody>
+    {% for group in groups %}
+    <tr>
+      <td><a href="{% url 'group' group.name %}">{{ group.name }}</a></td>
+      <td>{{ group.description }}</td>
+      <td>{{ group.memberships.all|length }}</td>
+      <td>{{ group.sites.all|length }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="empty">There are no groups.</p>
+{% endif %}
+
+{% if user.is_platform_admin %}
+<h2>Make a group</h2>
+<form method="post" class="card narrow-form">
+  {% csrf_token %}
+  <label for="name">Name</label>
+  <input type="text" id="name" name="name" value="{{ form.name }}" required autocomplete="off" spellcheck="false" aria-describedby="name-help">
+  <p id="name-help" class="muted small">Lower case letters, digits and hyphens, such as cs101.</p>
+  <label for="description">What it is</label>
+  <input type="text" id="description" name="description" value="{{ form.description }}" autocomplete="off">
+  <button type="submit">Make the group</button>
+</form>
+{% endif %}
+{% endblock %}

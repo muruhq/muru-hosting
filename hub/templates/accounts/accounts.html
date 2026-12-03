@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Accounts{% endblock %}
+{% block content %}
+<h1>Accounts</h1>
+<div class="scroll">
+<table>
+  <thead>
+    <tr><th>Account</th><th>State</th><th>Groups</th><th>Sites owned</th><th>Last signed in</th></tr>
+  </thead>
+  <tbody>
+    {% for account in accounts %}
+    <tr>
+      <td><a href="{% url 'account-admin' account.get_username %}">{{ account.get_username }}</a>{% if account.is_superuser %} <span class="tag">platform admin</span>{% endif %}</td>
+      <td>{% if account.is_active %}<span class="state state-ready">Enabled</span>{% else %}<span class="state state-failed">Disabled</span>{% endif %}</td>
+      <td>{% for membership in account.memberships.all %}{{ membership.group.name }}{% if membership.lead %} (lead){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+      <td>{{ account.sites.all|length }}</td>
+      <td>{% if account.last_login %}{{ account.last_login|date:"j M Y H:i" }} UTC{% else %}Never{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Make an account</h2>
+<form method="post" class="card narrow-form">
+  {% csrf_token %}
+  <label for="username">Username</label>
+  <input type="text" id="username" name="username" value="{{ form.username }}" required autocomplete="off" spellcheck="false">
+  <label for="password">Password</label>
+  <input type="password" id="password" name="password" required autocomplete="new-password" aria-describedby="password-help">
+  <p id="password-help" class="muted small">Give it to the person, who can change it once signed in.</p>
+  <p class="check"><input type="checkbox" id="platform_admin" name="platform_admin" value="1"{% if form.platform_admin %} checked{% endif %}> <label for="platform_admin">A platform admin, who may do everything in the hub</label></p>
+  <button type="submit">Make the account</button>
+</form>
+{% endblock %}

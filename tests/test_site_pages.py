@@ -3,7 +3,6 @@
 from pathlib import Path
 
 import pytest
-import wrapture
 from django.test import Client
 from muruhosting_stubs.muru.admin.v1 import admin_pb2
 from wrapture import Tape
@@ -171,18 +170,15 @@ def test_an_action_on_a_site_someone_may_not_see_is_not_found(
 
 
 def test_an_action_is_refused_to_someone_who_may_only_look(
-    client: Client, served: Site, helper: HelperClient, member: User, tape: Tape
+    client: Client, served: Site, helper: HelperClient, viewer: User, tape: Tape
 ) -> None:
-    # Nobody can yet see a site without being able to act on it, so stand in
-    # for the rule that will tell the two apart.
+    client.force_login(viewer)
 
-    client.force_login(member)
-
-    with wrapture.binding(services, attr="may_operate").overrides(lambda user, site: False):
-        assert client.post("/sites/alice/blog/roll-back/").status_code == 403
-        assert "Roll back" not in client.get("/sites/alice/blog/").text
+    assert client.post("/sites/alice/blog/roll-back/").status_code == 403
+    assert "Roll back" not in client.get("/sites/alice/blog/").text
 
     tape.where(label="HelperClient.rollback").assert_never()
+    assert not AuditEntry.objects.filter(action="roll-back").exists()
 
 
 def test_actions_are_not_taken_by_a_get(client: Client, served: Site, member: User) -> None:
@@ -227,10 +223,13 @@ def test_deploying_a_directory_that_is_not_there_is_refused(
     assert served.deploys.count() == 1
 
 
-def test_a_page_deploys_no_directory_where_the_hub_does_not_hold_its_accounts(
-    served: Site, member: User, tmp_path: Path, settings: object
+def test_a_page_deploys_no_directory_unless_the_hub_is_set_to(
+    client: Client, served: Site, member: User, tmp_path: Path, settings: object
 ) -> None:
     settings.HUB_DEPLOY_FROM_DISK = False  # type: ignore[attr-defined]
+    client.force_login(member)
+
+    assert "A project's directory on this machine" not in client.get("/sites/alice/blog/").text
 
     with pytest.raises(services.ActionRefused, match="does not deploy directories"):
         services.deploy_directory(served, tmp_path, member)

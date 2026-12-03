@@ -9,6 +9,12 @@
   <dd>{{ site.get_kind_display }}</dd>
   <dt>Owner</dt>
   <dd>{{ site.owner.get_username }}</dd>
+  {% if site.group %}
+  <dt>Group</dt>
+  <dd>{{ site.group.name }}</dd>
+  {% endif %}
+  <dt>You are</dt>
+  <dd>{{ roles|join:", " }}{% if may_manage_access %} · <a href="{% url 'site-access' site.owner.get_username site.name %}">Who is on the site</a>{% endif %}</dd>
   {% if live.current_release %}
   <dt>Serving</dt>
   <dd>Release {{ live.current_release }}</dd>
@@ -180,23 +186,7 @@
 
 <h2>Activity</h2>
 {% if audit %}
-<div class="scroll">
-<table>
-  <thead>
-    <tr><th>When</th><th>Who</th><th>Action</th><th>Outcome</th></tr>
-  </thead>
-  <tbody>
-    {% for entry in audit %}
-    <tr>
-      <td class="nowrap">{{ entry.created_at|date:"j M Y H:i" }} UTC</td>
-      <td>{% if entry.actor %}{{ entry.actor.get_username }}{% else %}On the hub's machine{% endif %}</td>
-      <td>{{ entry.action }}{% if entry.detail %}: {{ entry.detail }}{% endif %}</td>
-      <td{% if not entry.succeeded %} class="error"{% endif %}>{% if not entry.succeeded %}Failed: {% endif %}{{ entry.message }}</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
-</div>
+{% include "hosting/_audit.html" with entries=audit %}
 {% else %}
 <p class="empty">Nobody has acted on this site through the hub.</p>
 {% endif %}

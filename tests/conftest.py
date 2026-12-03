@@ -20,7 +20,7 @@ from muruhosting_stubs.muru.admin.v1 import admin_pb2
 from hub.accounts.models import User
 from hub.hosting import services, tasks
 from hub.hosting.helper import HelperClient
-from hub.hosting.models import Site
+from hub.hosting.models import Site, SiteMembership
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -50,6 +50,16 @@ def admin(db: None) -> User:
     """Make a platform admin."""
 
     return User.objects.create_superuser("root", password="battery staple")
+
+
+@pytest.fixture
+def viewer(site: Site) -> User:
+    """Make an account that is named on the site as a viewer, and may only look."""
+
+    account = User.objects.create_user("vera", password="correct horse")
+    SiteMembership.objects.create(site=site, user=account, role=SiteMembership.Role.VIEWER)
+
+    return account
 
 
 class Unreachable(grpc.RpcError):

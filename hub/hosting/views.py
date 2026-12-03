@@ -12,9 +12,9 @@ from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
-from hub.accounts.models import User
+from hub.accounts.models import Group, User
 from hub.hosting import live, services
-from hub.hosting.models import Site
+from hub.hosting.models import Site, SiteMembership
 
 # The states of a release that traffic can be moved to: started and held,
 # or kept warm after it stopped serving.
@@ -116,7 +116,9 @@ def _site_context(request: HttpRequest, found: Site, feed: bool = True) -> dict[
         "events": events,
         "log": "\n".join(live.log),
         "audit": list(found.audit_entries.select_related("actor")[:20]),
+        "roles": [rule.label for rule in services.roles_on(request.user, found)],
         "may_operate": services.may_operate(request.user, found),
+        "may_manage_access": services.may_manage_access(request.user, found),
         "deploy_from_disk": settings.HUB_DEPLOY_FROM_DISK,
         "restart": restart,
         "busy": restart is not None or any(deploy.finished_at is None for deploy in deploys),
@@ -201,25 +203,30 @@ def site_stream(request: HttpRequest, owner: str, name: str) -> HttpResponse:
 
 
 def _act(
-    request: HttpRequest, owner: str, name: str, action: Callable[[Site, User], str]
+    request: HttpRequest,
+    owner: str,
+    name: str,
+    action: Callable[[Site, User], str],
+    to: str = "site",
 ) -> HttpResponse:
     """Take an action on a site for the signed-in person, then show the site again.
 
     What came of it, or why it was refused, is shown at the top of the page.
+    The service layer says whether the person may take it: an action they
+    have no right to is answered 403.
     """
 
     found = _visible_site(request, owner, name)
     assert isinstance(request.user, User)
 
-    if not services.may_operate(request.user, found):
-        raise PermissionDenied("You may look at this site but not change it.")
-
     try:
         messages.success(request, action(found, request.user))
+    except services.NotPermitted as refused:
+        raise PermissionDenied(str(refused)) from None
     except services.ActionRefused as refused:
         messages.error(request, str(refused))
 
-    return redirect("site", owner, name)
+    return redirect(to, owner, name)
 
 
 @require_POST
@@ -443,3 +450,67 @@ def run_stop(request: HttpRequest, owner: str, name: str, run: int) -> HttpRespo
         messages.error(request, str(refused))
 
     return redirect("site-run", owner, name, run)
+
+
+def access(request: HttpRequest, owner: str, name: str) -> HttpResponse:
+    """Show who is on a site to its owner or an admin, who say who its members and viewers are."""
+
+    found = _visible_site(request, owner, name)
+    assert isinstance(request.user, User)
+
+    if not services.may_manage_access(request.user, found):
+        raise PermissionDenied("Only the site's owner or a platform admin says who is on it.")
+
+    return render(
+        request,
+        "hosting/access.html",
+        {
+            "site": found,
+            "memberships": list(found.memberships.select_related("user")),
+            "roles": SiteMembership.Role.choices,
+            "groups": list(Group.objects.all()) if request.user.is_platform_admin else [],
+        },
+    )
+
+
+@require_POST
+def access_set(request: HttpRequest, owner: str, name: str) -> HttpResponse:
+    """Name an account on a site as a member or a viewer."""
+
+    username, role = request.POST.get("username", ""), request.POST.get("role", "")
+
+    return _act(
+        request,
+        owner,
+        name,
+        lambda found, actor: services.set_access(found, username, role, actor),
+        to="site-access",
+    )
+
+
+@require_POST
+def access_remove(request: HttpRequest, owner: str, name: str, username: str) -> HttpResponse:
+    """Take an account off a site."""
+
+    return _act(
+        request,
+        owner,
+        name,
+        lambda found, actor: services.remove_access(found, username, actor),
+        to="site-access",
+    )
+
+
+@require_POST
+def access_group(request: HttpRequest, owner: str, name: str) -> HttpResponse:
+    """Put a site in a group, or take it out of its group."""
+
+    group = request.POST.get("group", "")
+
+    return _act(
+        request,
+        owner,
+        name,
+        lambda found, actor: services.set_group(found, group, actor),
+        to="site-access",
+    )

@@ -3,7 +3,6 @@
 from pathlib import Path
 
 import pytest
-import wrapture
 from django.test import Client
 from muruhosting_stubs.muru.admin.v1 import admin_pb2
 from wrapture import Tape
@@ -338,12 +337,11 @@ def test_stopping_a_run_asks_the_daemon(
 
 
 def test_the_pages_that_act_are_refused_to_someone_who_may_only_look(
-    client: Client, commands: Site, member: User
+    client: Client, commands: Site, viewer: User
 ) -> None:
-    client.force_login(member)
+    client.force_login(viewer)
 
-    with wrapture.binding(services, attr="may_operate").overrides(lambda user, site: False):
-        assert client.get("/sites/alice/blog/commands/migrate/").status_code == 403
-        assert client.get("/sites/alice/blog/releases/r2/canary/").status_code == 403
-        assert client.post("/sites/alice/blog/runs/7/stop/").status_code == 403
-        assert client.post("/sites/alice/blog/rollout/abort/").status_code == 403
+    assert client.get("/sites/alice/blog/commands/migrate/").status_code == 403
+    assert client.get("/sites/alice/blog/releases/r2/canary/").status_code == 403
+    assert client.post("/sites/alice/blog/runs/7/stop/").status_code == 403
+    assert client.post("/sites/alice/blog/rollout/abort/").status_code == 403

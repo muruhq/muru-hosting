@@ -1,5 +1,6 @@
 """The hub's settings as the environment gives them."""
 
+import os
 import subprocess
 import sys
 import tomllib
@@ -30,6 +31,59 @@ def test_postgres_is_the_database_when_database_url_names_one() -> None:
     with connection.cursor() as cursor:
         cursor.execute("SELECT 1")
         assert cursor.fetchone() == (1,)
+
+
+def _settings_with(environment: dict[str, str], expression: str) -> str:
+    """Load the hub's settings in a process of their own, and print one expression of them."""
+
+    kept = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.startswith(("HUB_", "DJANGO_", "DATABASE_URL"))
+    }
+    result = subprocess.run(
+        [sys.executable, "-c", f"import hub.settings as s; print({expression})"],
+        env=kept | {"HUB_DEBUG": "1"} | environment,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    return result.stdout.strip() or result.stderr.strip().splitlines()[-1]
+
+
+def test_local_sign_in_is_the_default_with_the_development_settings_off() -> None:
+    shown = _settings_with({}, "s.HUB_SIGN_IN, s.HUB_ADMIN_SITE, s.HUB_DEPLOY_FROM_DISK")
+
+    assert shown == "local False False"
+
+
+def test_deploying_from_disk_and_the_admin_site_are_settings_of_their_own() -> None:
+    shown = _settings_with(
+        {"HUB_SIGN_IN": "github", "HUB_DEPLOY_FROM_DISK": "1", "HUB_ADMIN_SITE": "1"},
+        "s.HUB_SIGN_IN, s.HUB_ADMIN_SITE, s.HUB_DEPLOY_FROM_DISK",
+    )
+
+    assert shown == "github True True"
+
+
+def test_the_entitlements_defaults_come_from_the_environment() -> None:
+    assert _settings_with({}, "s.HUB_ENTITLEMENTS['max_sites']") == "1"
+
+    shown = _settings_with(
+        {"HUB_ENTITLEMENT_SITES": "3", "HUB_ENTITLEMENT_CREATES_SITES": "on"},
+        "s.HUB_ENTITLEMENTS['max_sites'], s.HUB_ENTITLEMENTS['creates_sites']",
+    )
+
+    assert shown == "3 True"
+    assert "must be a whole number" in _settings_with({"HUB_ENTITLEMENT_SITES": "many"}, "1")
+
+
+def test_the_just_recipes_turn_the_development_settings_on() -> None:
+    recipes = (ROOT / "justfile").read_text()
+
+    assert 'dev := "env HUB_DEBUG=1 HUB_ADMIN_SITE=1 HUB_DEPLOY_FROM_DISK=1"' in recipes
 
 
 def test_the_jobs_backend_is_the_database() -> None:

@@ -64,8 +64,10 @@ work on the helper and the hub.
 
 - **Settings come from the environment:** `HUB_DEBUG`, `HUB_SECRET_KEY`
   (required unless `HUB_DEBUG` is on), `HUB_ALLOWED_HOSTS`, `HUB_SIGN_IN`
-  and `DATABASE_URL`. The `just` recipes give a development run
-  `HUB_DEBUG=1` and `HUB_SIGN_IN=local`.
+  (`local` unless it says otherwise), `HUB_ADMIN_SITE`,
+  `HUB_DEPLOY_FROM_DISK`, the entitlements' defaults (section 5.3.1) and
+  `DATABASE_URL`. The `just` recipes give a development run `HUB_DEBUG=1`,
+  `HUB_ADMIN_SITE=1` and `HUB_DEPLOY_FROM_DISK=1`.
 
 - **Code runs on both.** Models and queries use what Django offers on
   both databases. Something only Postgres has is used only with a SQLite
@@ -116,7 +118,9 @@ directories on the developer's machine, run as the developer's own user.
   daemon and helper (`scripts/local-site.py`) and registers the site
   with the hub through `manage.py register_site`, which records the
   helper's address and token, the site's directory and its address on a
-  site of the `local` kind. `just site-down OWNER/NAME` forgets the site,
+  site of the `local` kind. The owner's account must exist, and the site
+  is refused beyond the number of sites the owner may have (section
+  5.3). `just site-down OWNER/NAME` forgets the site,
   stops both and removes the directories. The hub's job for creating a
   `local` site starts nothing: it deploys the hello site through the
   helper, as for any site (section 7.1). Removing one forgets it.

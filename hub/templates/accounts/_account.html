@@ -1,0 +1,50 @@
+<h2>What the account may have</h2>
+<div class="scroll">
+<table>
+  <thead>
+    <tr><th>Entitlement</th><th>Value</th><th>Set by</th></tr>
+  </thead>
+  <tbody>
+    {% for row in entitlements %}
+    <tr>
+      <td>{{ row.field.label }}<br><span class="muted small">{{ row.field.says }}</span></td>
+      <td>{% if row.field.kind == "switch" %}{{ row.value|yesno:"On,Off" }}{% elif row.field.kind == "text" %}{{ row.value|default:"None" }}{% else %}{{ row.value }}{% endif %}</td>
+      <td>{{ row.source|capfirst }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="muted small">The hub holds an account to its number of sites. It keeps the other entitlements and does not act on them.</p>
+
+<h2>Groups</h2>
+{% if memberships %}
+<ul class="plain">
+  {% for membership in memberships %}
+  <li>{% if user.is_platform_admin or membership.lead and membership.user == user %}<a href="{% url 'group' membership.group.name %}">{{ membership.group.name }}</a>{% else %}{{ membership.group.name }}{% endif %}{% if membership.lead %} <span class="tag">lead</span>{% endif %}</li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">The account is in no group.</p>
+{% endif %}
+
+<h2>Sites</h2>
+{% if owned or named %}
+<div class="scroll">
+<table>
+  <thead>
+    <tr><th>Site</th><th>As</th></tr>
+  </thead>
+  <tbody>
+    {% for site in owned %}
+    <tr><td><a href="{% url 'site' site.owner.get_username site.name %}">{{ site.slug }}</a></td><td>Owner</td></tr>
+    {% endfor %}
+    {% for membership in named %}
+    <tr><td><a href="{% url 'site' membership.site.owner.get_username membership.site.name %}">{{ membership.site.slug }}</a></td><td>{{ membership.get_role_display }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="empty">The account owns no site and is named on none.</p>
+{% endif %}

@@ -1,0 +1,18 @@
+<form method="post" action="{% url entitlements_url holder %}" class="card narrow-form">
+  {% csrf_token %}
+  <p class="muted small">An entitlement left empty is taken from {{ level_above }}.</p>
+  {% for field, value in overrides %}
+  <label for="entitlement-{{ field.name }}">{{ field.label }}</label>
+  {% if field.kind == "switch" %}
+  <select id="entitlement-{{ field.name }}" name="{{ field.name }}" aria-describedby="says-{{ field.name }}">
+    <option value=""{% if value is None %} selected{% endif %}>Left to the level above</option>
+    <option value="on"{% if value is True %} selected{% endif %}>On</option>
+    <option value="off"{% if value is False %} selected{% endif %}>Off</option>
+  </select>
+  {% else %}
+  <input type="text" id="entitlement-{{ field.name }}" name="{{ field.name }}" value="{{ value|default_if_none:"" }}"{% if field.kind == "number" %} inputmode="numeric"{% endif %} autocomplete="off" aria-describedby="says-{{ field.name }}">
+  {% endif %}
+  <p id="says-{{ field.name }}" class="muted small">{{ field.says }}.</p>
+  {% endfor %}
+  <button type="submit">Set the entitlements</button>
+</form>

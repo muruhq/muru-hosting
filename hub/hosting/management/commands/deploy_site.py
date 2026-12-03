@@ -9,7 +9,7 @@ from hub.hosting import services
 
 
 class Command(BaseCommand):
-    """Archive a directory and deploy it to a site, as a commit from GitHub would be."""
+    """Archive a directory and deploy it to a site, as an uploaded archive would be."""
 
     help = (
         "Deploy a directory to a site, as OWNER/NAME PATH. The commit is recorded when the "

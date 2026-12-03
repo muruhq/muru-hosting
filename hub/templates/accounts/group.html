@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ group.name }} · Groups{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{% url 'groups' %}">Groups</a> /</p>
+<h1>{{ group.name }}</h1>
+{% if group.description %}<p>{{ group.description }}</p>{% endif %}
+
+<h2>Members</h2>
+{% if memberships %}
+<div class="scroll">
+<table>
+  <thead>
+    <tr><th>Account</th><th>As</th><th><span class="visually-hidden">Actions</span></th></tr>
+  </thead>
+  <tbody>
+    {% for membership in memberships %}
+    <tr>
+      <td>{% if user.is_platform_admin %}<a href="{% url 'account-admin' membership.user.get_username %}">{{ membership.user.get_username }}</a>{% else %}{{ membership.user.get_username }}{% endif %}{% if not membership.user.is_active %} <span class="state state-failed">Disabled</span>{% endif %}</td>
+      <td>{% if membership.lead %}Lead{% else %}Member{% endif %}</td>
+      <td>{% if user.is_platform_admin or not membership.lead %}
+        <form method="post" action="{% url 'group-member-remove' group.name membership.user.get_username %}" data-confirm="Take {{ membership.user.get_username }} out of the group {{ group.name }}?">
+          {% csrf_token %}
+          <button type="submit" class="link">Remove</button>
+        </form>{% endif %}
+        {% if user.is_platform_admin %}
+        <form method="post" action="{% url 'group-member' group.name %}">
+          {% csrf_token %}
+          <input type="hidden" name="username" value="{{ membership.user.get_username }}">
+          {% if not membership.lead %}<input type="hidden" name="lead" value="1">{% endif %}
+          <button type="submit" class="link">{% if membership.lead %}Make a member{% else %}Make a lead{% endif %}</button>
+        </form>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="empty">The group has no members.</p>
+{% endif %}
+
+<h3>List an account in the group</h3>
+<form method="post" action="{% url 'group-member' group.name %}" class="card row">
+  {% csrf_token %}
+  <div class="grow">
+    <label for="username">Username</label>
+    <input type="text" id="username" name="username" required autocomplete="off" spellcheck="false">
+  </div>
+  <button type="submit">Add</button>
+  {% if user.is_platform_admin %}<p class="check"><input type="checkbox" id="lead" name="lead" value="1"> <label for="lead">As a lead, who reads every site in the group and lists its members</label></p>{% endif %}
+</form>
+
+<h2>Sites</h2>
+{% if sites %}
+<div class="scroll">
+<table>
+  <thead>
+    <tr><th>Site</th><th>State</th><th>Address</th></tr>
+  </thead>
+  <tbody>
+    {% for site in sites %}
+    <tr>
+      <td><a href="{% url 'site' site.owner.get_username site.name %}">{{ site.slug }}</a></td>
+      <td><span class="state state-{{ site.state }}">{{ site.get_state_display }}</span></td>
+      <td>{% if site.url %}<a href="{{ site.url }}">{{ site.url }}</a>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="empty">The group has no sites. A platform admin puts a site in a group from the site's own page.</p>
+{% endif %}
+
+<h2>What the group gives its members</h2>
+{% if user.is_platform_admin %}
+{% include "accounts/_entitlements_form.html" %}
+
+<h2>Remove the group</h2>
+<form method="post" action="{% url 'group-remove' group.name %}" data-confirm="Remove the group {{ group.name }}? Its sites and its members' accounts stay.">
+  {% csrf_token %}
+  <button type="submit" class="quiet">Remove the group</button>
+</form>
+{% else %}
+<dl class="facts">
+  {% for field, value in overrides %}
+  <dt>{{ field.label }}</dt>
+  <dd>{% if value is None %}Left to the hub's settings{% elif field.kind == "switch" %}{{ value|yesno:"On,Off" }}{% else %}{{ value }}{% endif %}</dd>
+  {% endfor %}
+</dl>
+{% endif %}
+<script src="{% static 'hub/confirm.js' %}" defer></script>
+{% endblock %}

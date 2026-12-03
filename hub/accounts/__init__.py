@@ -1,1 +1,1 @@
-"""Accounts: who signs in to the hub, and how."""
+"""Accounts: who signs in to the hub, the groups they are in and what each may have."""

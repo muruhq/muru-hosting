@@ -4,8 +4,9 @@ default:
     @just --list
 
 # What a development run of the hub has in its environment: Django's debug
-# mode, and accounts held by the hub itself in place of GitHub sign-in.
-dev := "env HUB_DEBUG=1 HUB_SIGN_IN=local"
+# mode, the Django admin site, and deploying a directory of this machine
+# from a site's page, which is for a developer's machine alone.
+dev := "env HUB_DEBUG=1 HUB_ADMIN_SITE=1 HUB_DEPLOY_FROM_DISK=1"
 
 # The development environment and the git hooks
 bootstrap:

@@ -27,6 +27,37 @@ CHUNK = 256 * 1024
 TIMEOUT = 15.0
 
 
+# The client's calls that change a site, each with the call it makes of the
+# helper: one of muru.admin.v1's, or the helper's own for a source. The audit
+# log names these (specification section 5.7); the rest only read.
+
+CHANGES = {
+    "apply_config": "muru.admin.v1.Admin/ApplyConfig",
+    "upload_source": "muruhosting.site.v1.Sources/UploadSource",
+    "deploy": "muru.admin.v1.Admin/Deploy",
+    "rollback": "muru.admin.v1.Admin/Rollback",
+    "promote": "muru.admin.v1.Admin/PromoteRelease",
+    "restart": "muru.admin.v1.Admin/RestartRelease",
+    "cancel_restart": "muru.admin.v1.Admin/CancelRestart",
+    "set_maintenance": "muru.admin.v1.Admin/SetMaintenance",
+    "start_rollout": "muru.admin.v1.Admin/StartRollout",
+    "control_rollout": "muru.admin.v1.Admin/{action}Rollout",
+    "run_command": "muru.admin.v1.Admin/RunCommand",
+    "stop_command_run": "muru.admin.v1.Admin/StopCommandRun",
+}
+
+
+def call_name(method: str, arguments: dict[str, object]) -> str | None:
+    """Name the call one of the client's methods makes, or None for one that only reads."""
+
+    name = CHANGES.get(method)
+
+    if name is None:
+        return None
+
+    return name.format(action=str(arguments.get("action", "")).capitalize())
+
+
 class HelperError(Exception):
     """A call to a site's helper that failed, with what the helper or the daemon said."""
 

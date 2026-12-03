@@ -11,7 +11,7 @@ urlpatterns: list[URLPattern | URLResolver] = [
     path("", include("hub.hosting.urls")),
 ]
 
-# The Django admin site is how local accounts are made, and is off otherwise.
+# The Django admin site is a setting of its own (specification section 5.8).
 
 if settings.HUB_ADMIN_SITE:
     urlpatterns.append(path("admin/", admin.site.urls))

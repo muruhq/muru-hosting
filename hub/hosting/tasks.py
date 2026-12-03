@@ -8,12 +8,14 @@ so that one run again goes on from the last finished step.
 from __future__ import annotations
 
 import json
+from typing import Any, cast
 
 import wrapture
 from django.conf import settings
 from django.tasks import task
 from django.utils import timezone
 
+from hub.hosting import audit
 from hub.hosting.helper import HelperClient, HelperError
 from hub.hosting.models import APP, Deploy, Site
 
@@ -44,13 +46,22 @@ def run_deploy(deploy_id: int) -> None:
         joins=deploy.trace_headers or None,
         data={"site": site.slug, "deploy": deploy.pk},
     ):
+        # The calls the job makes that change the site go on the audit
+        # entry of the action that queued it (specification section 5.7).
+
+        calls: list[dict[str, Any]] = []
+
         try:
             with HelperClient(site.helper_address, site.helper_token) as helper:
-                _deploy(deploy, helper)
+                recorder = audit.Recorder(helper)
+                calls = recorder.calls
+                _deploy(deploy, cast("HelperClient", recorder))
         except (DeployFailed, HelperError) as error:
             _finish(deploy, Deploy.State.FAILED, str(error))
         else:
             _finish(deploy, Deploy.State.HELD if deploy.hold else Deploy.State.SERVING, "")
+        finally:
+            audit.add_calls(deploy, calls)
 
 
 def _deploy(deploy: Deploy, helper: HelperClient) -> None:

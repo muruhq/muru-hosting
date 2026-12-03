@@ -21,6 +21,20 @@ def _flag(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _number(name: str, default: int) -> int:
+    """Read an environment variable as a whole number that is not negative."""
+
+    value = os.environ.get(name, "").strip()
+
+    if not value:
+        return default
+
+    if not value.isdecimal():
+        raise ImproperlyConfigured(f"{name} must be a whole number, not {value!r}.")
+
+    return int(value)
+
+
 def _data_dir() -> Path:
     """Find the directory for the hub's own files, and make sure it exists.
 
@@ -53,25 +67,42 @@ ALLOWED_HOSTS = [
     if host.strip()
 ]
 
-# How people sign in: `github`, or `local` for accounts held by Django's own
-# authentication, which also turns the Django admin site on (section 5.8).
+# How people sign in: `local`, for accounts of the hub's own held by Django's
+# authentication, or `github`, a method the hub does not have (sections 5.1
+# and 5.8).
 
 SIGN_IN_GITHUB = "github"
 SIGN_IN_LOCAL = "local"
 
-HUB_SIGN_IN = os.environ.get("HUB_SIGN_IN", SIGN_IN_GITHUB)
+HUB_SIGN_IN = os.environ.get("HUB_SIGN_IN", SIGN_IN_LOCAL)
 
 if HUB_SIGN_IN not in {SIGN_IN_GITHUB, SIGN_IN_LOCAL}:
     raise ImproperlyConfigured(
-        f"HUB_SIGN_IN must be {SIGN_IN_GITHUB!r} or {SIGN_IN_LOCAL!r}, not {HUB_SIGN_IN!r}."
+        f"HUB_SIGN_IN must be {SIGN_IN_LOCAL!r} or {SIGN_IN_GITHUB!r}, not {HUB_SIGN_IN!r}."
     )
 
-HUB_ADMIN_SITE = HUB_SIGN_IN == SIGN_IN_LOCAL
+# The Django admin site is a setting of its own, off unless asked for: the
+# hub's own pages make accounts and groups (section 5.8).
+
+HUB_ADMIN_SITE = _flag("HUB_ADMIN_SITE")
 
 # A page may deploy a directory of the hub's own machine only on a
-# developer's machine, which local sign-in stands for (section 15.3).
+# developer's machine, whatever the sign-in method: anywhere else it would
+# hand a member every directory the hub can read (section 15.3).
 
-HUB_DEPLOY_FROM_DISK = HUB_SIGN_IN == SIGN_IN_LOCAL
+HUB_DEPLOY_FROM_DISK = _flag("HUB_DEPLOY_FROM_DISK")
+
+# What an account may have until its group or an admin says otherwise
+# (section 5.3). The names are those of the fields that override them.
+
+HUB_ENTITLEMENTS: dict[str, int | bool | str] = {
+    "max_sites": _number("HUB_ENTITLEMENT_SITES", 1),
+    "creates_sites": _flag("HUB_ENTITLEMENT_CREATES_SITES"),
+    "removes_sites": _flag("HUB_ENTITLEMENT_REMOVES_SITES"),
+    "plan": os.environ.get("HUB_ENTITLEMENT_PLAN", "").strip(),
+    "max_domains": _number("HUB_ENTITLEMENT_CUSTOM_DOMAINS", 0),
+    "mcp_access": _flag("HUB_ENTITLEMENT_MCP_ACCESS"),
+}
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -109,7 +140,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
-                "hub.accounts.context_processors.sign_in",
+                "hub.accounts.context_processors.hub",
             ],
         },
     },

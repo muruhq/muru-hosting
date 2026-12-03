@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ account.get_username }} · Accounts{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{% url 'accounts' %}">Accounts</a> /</p>
+<h1>{{ account.get_username }}{% if account.is_superuser %} <span class="tag">platform admin</span>{% endif %} {% if account.is_active %}<span class="state state-ready">Enabled</span>{% else %}<span class="state state-failed">Disabled</span>{% endif %}</h1>
+
+{% if own %}
+<p class="muted">This is the account you are signed in with, so it cannot be disabled or have its rights changed here.</p>
+{% else %}
+<div class="actions">
+  <form method="post" action="{% url 'account-active' account.get_username %}" data-confirm="{% if account.is_active %}Disable {{ account.get_username }}? The account is signed out everywhere and cannot sign in.{% else %}Enable {{ account.get_username }}, so that the account can sign in again?{% endif %}">
+    {% csrf_token %}
+    <input type="hidden" name="active" value="{% if account.is_active %}0{% else %}1{% endif %}">
+    <button type="submit" class="quiet">{% if account.is_active %}Disable{% else %}Enable{% endif %} the account</button>
+  </form>
+  <form method="post" action="{% url 'account-platform-admin' account.get_username %}" data-confirm="{% if account.is_superuser %}Make {{ account.get_username }} an ordinary account?{% else %}Make {{ account.get_username }} a platform admin, who may do everything in the hub?{% endif %}">
+    {% csrf_token %}
+    <input type="hidden" name="on" value="{% if account.is_superuser %}0{% else %}1{% endif %}">
+    <button type="submit" class="quiet">{% if account.is_superuser %}Make an ordinary account{% else %}Make a platform admin{% endif %}</button>
+  </form>
+</div>
+{% endif %}
+
+{% include "accounts/_account.html" %}
+
+<h2>Set its entitlements</h2>
+{% include "accounts/_entitlements_form.html" %}
+
+<h2>Give it a new password</h2>
+<form method="post" action="{% url 'account-reset-password' account.get_username %}" class="card narrow-form">
+  {% csrf_token %}
+  <label for="password">New password</label>
+  <input type="password" id="password" name="password" required autocomplete="new-password" aria-describedby="password-help">
+  <p id="password-help" class="muted small">The account is signed out everywhere, and signs in with this password from then on.</p>
+  <button type="submit">Set the password</button>
+</form>
+<script src="{% static 'hub/confirm.js' %}" defer></script>
+{% endblock %}

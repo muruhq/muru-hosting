@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Audit log{% endblock %}
+{% block content %}
+<h1>Audit log</h1>
+{% if page.object_list %}
+{% include "hosting/_audit.html" with entries=page.object_list show_subject=True %}
+<p class="pages">
+  {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Newer</a>{% endif %}
+  <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Older</a>{% endif %}
+</p>
+{% else %}
+<p class="empty">Nobody has acted through the hub.</p>
+{% endif %}
+{% endblock %}
