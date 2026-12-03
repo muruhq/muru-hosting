@@ -230,3 +230,6 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 code.small { color: var(--muted); }
 td form + form { margin-left: 0.75rem; }
 .row > div:not(.grow) { flex: 0 1 10rem; }
+
+/* A token shown once: easy to select whole, and wrapped on a narrow screen. */
+code.secret { display: block; padding: 0.5rem 0.75rem; background: var(--bg); border: 1px solid var(--line); border-radius: 0.25rem; overflow-wrap: anywhere; user-select: all; }

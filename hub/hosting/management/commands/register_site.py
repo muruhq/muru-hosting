@@ -21,12 +21,15 @@ class Command(BaseCommand):
         """Take the site, its helper's address and token, and where the site answers."""
 
         parser.add_argument("site", help="The site, as OWNER/NAME; the owner's account must exist")
-        parser.add_argument("--helper", required=True, help="The helper's address, as HOST:PORT")
-        parser.add_argument("--token-file", required=True, help="A file holding the helper's token")
+        parser.add_argument("--helper", help="The helper's address, as HOST:PORT")
+        parser.add_argument("--token-file", help="A file holding the helper's token")
+        parser.add_argument("--site-dir", help="The site's directory, as its daemon reads it")
+        parser.add_argument("--url", help="Where the site answers")
         parser.add_argument(
-            "--site-dir", required=True, help="The site's directory, as its daemon reads it"
+            "--check",
+            action="store_true",
+            help="Only say whether the site could be registered, before anything is started for it",
         )
-        parser.add_argument("--url", required=True, help="Where the site answers")
 
     def handle(self, *args: Any, **options: Any) -> None:
         """Register the site, or say why not."""
@@ -40,6 +43,21 @@ class Command(BaseCommand):
                 f"There is no account {username}. Make it first, with createsuperuser "
                 "or on the hub's Accounts page."
             ) from None
+
+        if options["check"]:
+            try:
+                services.check_registration(owner, name)
+            except services.ActionRefused as refused:
+                raise CommandError(str(refused)) from None
+
+            return
+
+        missing = [
+            flag for flag in ("helper", "token_file", "site_dir", "url") if not options[flag]
+        ]
+
+        if missing:
+            raise CommandError(f"Give --{missing[0].replace('_', '-')}.")
 
         token = Path(options["token_file"]).read_text().strip()
 

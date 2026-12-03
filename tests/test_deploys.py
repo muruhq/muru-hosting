@@ -192,8 +192,43 @@ def test_a_second_site_of_the_same_name_is_refused(site: Site, member: User) -> 
 
 
 def test_a_site_name_must_be_a_dns_label(member: User, helper: HelperClient) -> None:
-    with pytest.raises(Exception, match="lower case"):
+    with pytest.raises(services.ActionRefused, match="lower case"):
         services.register_local_site(member, "My_Blog", "127.0.0.1:1", "t", "http://x/", "/srv")
+
+
+def test_a_site_whose_address_is_not_one_is_refused(member: User, helper: HelperClient) -> None:
+    with pytest.raises(services.ActionRefused, match="valid URL"):
+        services.register_local_site(member, "blog", "127.0.0.1:1", "t", "not an address", "/srv")
+
+
+def test_register_site_says_what_is_wrong_in_one_line(member: User, tmp_path: Path) -> None:
+    token = tmp_path / "token"
+    token.write_text("t\n")
+
+    with pytest.raises(CommandError, match="My_Blog is not a name a site may have"):
+        call_command(
+            "register_site", "alice/My_Blog", "--helper", "127.0.0.1:1",
+            "--token-file", str(token), "--site-dir", "/srv/site", "--url", "http://x/",
+        )  # fmt: skip
+
+    with pytest.raises(CommandError, match="Give --helper"):
+        call_command("register_site", "alice/blog")
+
+
+def test_a_site_is_checked_before_anything_is_started_for_it(site: Site) -> None:
+    # The owner has the one site the account may have, so a second would be
+    # refused, and is refused here before its daemon is started.
+
+    with pytest.raises(CommandError, match="owns 1 of the 1 sites"):
+        call_command("register_site", "alice/shop", "--check")
+
+    with pytest.raises(CommandError, match="already exists"):
+        call_command("register_site", "alice/blog", "--check")
+
+    with pytest.raises(CommandError, match="no account nobody"):
+        call_command("register_site", "nobody/blog", "--check")
+
+    assert Site.objects.count() == 1
 
 
 def test_register_site_needs_the_owners_account(db: None, tmp_path: Path) -> None:

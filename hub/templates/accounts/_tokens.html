@@ -1,0 +1,35 @@
+{% if made %}
+<div class="card" role="status">
+  <p><strong>The token {{ made.token.name }} is made.</strong> Copy it now: it is shown this once and kept nowhere.</p>
+  <p><code class="secret">{{ made.secret }}</code></p>
+</div>
+{% endif %}
+{% if tokens %}
+<div class="scroll">
+<table>
+  <thead>
+    <tr><th>Token</th><th>Starts</th><th>Reaches</th><th>Expires</th><th>Last used</th><th><span class="visually-hidden">Actions</span></th></tr>
+  </thead>
+  <tbody>
+    {% for token in tokens %}
+    <tr>
+      <td>{{ token.name }}{% if token.kind == "deploy" and token.user %}<br><span class="muted small">made by {{ token.user.get_username }}</span>{% endif %}</td>
+      <td><code>{{ token.prefix }}</code></td>
+      <td>{% if token.kind == "deploy" %}Deploys to {{ token.site.slug }}{% else %}{% if token.read_only %}Reads{% else %}Reads and changes{% endif %} {% if token.all_sites %}every site{% else %}{% for site in token.sites.all %}{{ site.slug }}{% if not forloop.last %}, {% endif %}{% empty %}no site{% endfor %}{% endif %}{% endif %}</td>
+      <td class="nowrap">{% if token.expires_at %}{{ token.expires_at|date:"j M Y" }}{% else %}Never{% endif %}</td>
+      <td class="nowrap">{% if token.last_used_at %}{{ token.last_used_at|date:"j M Y H:i" }} UTC{% else %}Never{% endif %}</td>
+      <td>
+        <form method="post" action="{% url 'token-revoke' token.pk %}" data-confirm="Revoke the token {{ token.name }}? Whatever uses it stops working.">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.path }}">
+          <button type="submit" class="link">Revoke</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="empty">{{ none }}</p>
+{% endif %}

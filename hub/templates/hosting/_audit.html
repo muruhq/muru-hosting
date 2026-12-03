@@ -8,7 +8,7 @@
     <tr>
       <td class="nowrap">{{ entry.created_at|date:"j M Y H:i" }} UTC</td>
       {% if show_subject %}<td>{{ entry.subject }}</td>{% endif %}
-      <td>{% if entry.actor %}{{ entry.actor.get_username }}{% elif entry.via == "command" %}On the hub's machine{% else %}An account since removed{% endif %}{% if entry.actor and entry.rule %}<br><span class="muted small">as {{ entry.get_rule_display|lower }}</span>{% endif %}</td>
+      <td>{% if entry.actor %}{{ entry.actor.get_username }}{% elif entry.via == "command" %}On the hub's machine{% elif entry.rule == "deploy-token" %}A deploy token{% else %}An account since removed{% endif %}{% if entry.actor and entry.rule %}<br><span class="muted small">as {{ entry.get_rule_display|lower }}</span>{% endif %}{% if entry.via == "api" %}<br><span class="muted small">through the API{% if entry.token %}, with the token {{ entry.token.name }}{% endif %}</span>{% endif %}</td>
       <td>{{ entry.action }}{% if entry.detail %}: {{ entry.detail }}{% endif %}{% for call in entry.calls_made %}<br><code class="small">{{ call }}</code>{% endfor %}</td>
       <td{% if not entry.succeeded %} class="error"{% endif %}>{% if not entry.succeeded %}Failed: {% endif %}{{ entry.message }}</td>
     </tr>

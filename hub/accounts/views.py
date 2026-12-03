@@ -21,7 +21,8 @@ from django.views.decorators.http import require_POST
 from hub.accounts import services
 from hub.accounts.entitlements import FIELDS, entitlements_of, overrides_of
 from hub.accounts.models import Group, User
-from hub.hosting.models import AuditEntry, Site
+from hub.hosting import tokens
+from hub.hosting.models import AuditEntry, Site, Token
 
 
 @method_decorator(login_not_required, name="dispatch")
@@ -108,12 +109,96 @@ def _account_context(user: User) -> dict[str, Any]:
     }
 
 
-def account(request: HttpRequest) -> HttpResponse:
-    """Show a person their own account: what it may have, its groups and its sites."""
+TOKEN_FORM = {"name": "", "days": "90", "sites": "", "read_only": False}
+
+
+def _own_account(
+    request: HttpRequest, form: dict[str, Any], made: dict[str, Any] | None = None
+) -> HttpResponse:
+    """Show a person their own account, with their tokens and one just made, shown this once."""
 
     person = _person(request)
 
-    return render(request, "accounts/account.html", {"account": person} | _account_context(person))
+    return render(
+        request,
+        "accounts/account.html",
+        {
+            "account": person,
+            "tokens": tokens.personal_tokens_of(person),
+            "token_form": form,
+            "made": made,
+        }
+        | _account_context(person),
+    )
+
+
+def account(request: HttpRequest) -> HttpResponse:
+    """Show a person their own account: what it may have, its groups, its sites and its tokens."""
+
+    return _own_account(request, TOKEN_FORM)
+
+
+@require_POST
+def account_token(request: HttpRequest) -> HttpResponse:
+    """Make a personal token for the signed-in person, and show it to them this once."""
+
+    person = _person(request)
+    form = {
+        "name": request.POST.get("name", ""),
+        "days": request.POST.get("days", ""),
+        "sites": request.POST.get("sites", ""),
+        "read_only": request.POST.get("read_only") == "1",
+    }
+
+    try:
+        if not str(form["days"]).strip().isdecimal():
+            raise services.ActionRefused("Give how many days the token lasts as a whole number.")
+
+        token, secret = tokens.make_personal(
+            person,
+            str(form["name"]),
+            int(str(form["days"])),
+            bool(form["read_only"]),
+            str(form["sites"]).split(),
+        )
+    except services.ActionRefused as refused:
+        messages.error(request, str(refused))
+
+        return _own_account(request, form)
+
+    # The page is answered here, not after a redirect, since the token is
+    # shown once and is kept nowhere to show again.
+
+    return _own_account(request, TOKEN_FORM, {"token": token, "secret": secret})
+
+
+@require_POST
+def token_revoke(request: HttpRequest, token: int) -> HttpResponse:
+    """Revoke a token, for whoever may.
+
+    That is its own person, whoever may deploy to a site for one of its
+    deploy tokens, and a platform admin.
+
+    A token someone has no right to revoke is answered as one that does not
+    exist.
+    """
+
+    person = _person(request)
+    found = Token.objects.select_related("user", "site__owner").filter(pk=token).first()
+
+    if found is None:
+        raise Http404("There is no such token.")
+
+    try:
+        messages.success(request, tokens.revoke(found, person))
+    except services.NotPermitted:
+        raise Http404("There is no such token.") from None
+
+    # Back to the page the token was listed on, where that is one of the hub's own.
+
+    back = request.POST.get("next", "")
+
+    return redirect(back if back.startswith("/") and not back.startswith("//") else "account")
 
 
 def accounts(request: HttpRequest) -> HttpResponse:
@@ -169,6 +254,7 @@ def account_admin(request: HttpRequest, username: str) -> HttpResponse:
         "accounts/account_admin.html",
         {
             "account": found,
+            "tokens": tokens.personal_tokens_of(found),
             "own": found.pk == admin.pk,
             "overrides": overrides_of(found),
             "level_above": "its groups, and then the hub's settings",
@@ -347,7 +433,7 @@ def audit_log(request: HttpRequest) -> HttpResponse:
     """Show the audit log to a platform admin, newest first."""
 
     _admin(request)
-    entries = AuditEntry.objects.select_related("actor")
+    entries = AuditEntry.objects.select_related("actor", "token")
     page = Paginator(entries, AUDIT_PAGE).get_page(request.GET.get("page"))
 
     return render(request, "accounts/audit.html", {"page": page})

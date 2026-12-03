@@ -13,6 +13,7 @@ from collections.abc import Callable, Container
 from typing import Any
 
 from hub.accounts.models import User
+from hub.hosting import callers
 from hub.hosting.helper import HelperClient, call_name
 from hub.hosting.models import AuditEntry, Deploy, Site
 
@@ -34,16 +35,25 @@ def record(
 ) -> AuditEntry:
     """Add an action to the audit log.
 
-    An action with nobody behind it was taken on the hub's own machine, by
+    An action that came through the API says so, and with which token.
+    Any other with nobody behind it was taken on the hub's own machine, by
     a management command.
     """
+
+    caller = callers.current()
+
+    if caller is not None:
+        via = caller.via
+    else:
+        via = AuditEntry.Via.PAGE if actor is not None else AuditEntry.Via.COMMAND
 
     return AuditEntry.objects.create(
         site=site,
         subject=subject[:255],
         actor=actor,
         rule=rule,
-        via=AuditEntry.Via.PAGE if actor is not None else AuditEntry.Via.COMMAND,
+        via=via,
+        token=caller.token if caller is not None else None,
         action=action,
         detail=detail[:255],
         calls=calls or [],

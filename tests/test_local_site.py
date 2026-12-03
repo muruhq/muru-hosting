@@ -158,7 +158,7 @@ def test_a_registered_site_gets_the_hello_site_and_then_a_deploy_of_a_directory(
     assert (deploy.state, deploy.release, deploy.message) == (Deploy.State.SERVING, "r2", "")
     assert fetch(running_site.url) == "mine None"
 
-    live = services.live_site(site)
+    live = services.live_site(site, None)
 
     assert [(release.id, release.serving) for release in live.releases] == [
         ("r2", True),
@@ -179,7 +179,9 @@ def test_a_registered_site_gets_the_hello_site_and_then_a_deploy_of_a_directory(
     deadline = time.monotonic() + 60
 
     while time.monotonic() < deadline:
-        serving = next(release for release in services.live_site(site).releases if release.serving)
+        serving = next(
+            release for release in services.live_site(site, None).releases if release.serving
+        )
 
         if not serving.HasField("restart"):
             break

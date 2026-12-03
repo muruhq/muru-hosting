@@ -157,3 +157,52 @@ and anything else a member writes. It is JSON over HTTPS beneath
 - **JSON, not gRPC,** although the hub speaks gRPC to helpers: an upload
   is naturally an HTTP body, Django serves it without another server,
   and a workflow can call it with nothing but curl.
+
+### 2.6.1 What is built so far
+
+The calls a deploy needs, in `hub/api/`:
+
+| Call | Does | A deploy token may |
+| --- | --- | --- |
+| `GET /api/v1/` | the API's description, an OpenAPI document, with no token | |
+| `GET /api/v1/whoami` | who the token is and what it reaches | yes |
+| `GET /api/v1/sites` | the sites the person sees, as far as the token reaches | no |
+| `GET /api/v1/sites/OWNER/NAME` | the hub's record of a site, the person's roles on it, and its releases and rollout as the daemon's own messages | no |
+| `GET /api/v1/sites/OWNER/NAME/deploys` | the site's newest deploys | no |
+| `POST /api/v1/sites/OWNER/NAME/deploys` | deploy the archive in the body | yes |
+| `GET /api/v1/sites/OWNER/NAME/deploys/ID` | how far a deploy has got | yes |
+| `GET /api/v1/sites/OWNER/NAME/deploys/ID/stream` | the deploy's steps as Server-Sent Events | yes |
+
+- **An upload** is a gzipped tar archive as the request's body, with its
+  `sha256` in the query and, optionally, `commit`, `ref`, `dirty`,
+  `description` and `hold`. Whoever sends it is admitted before any of it
+  is read. It is written to the hub's data directory as it arrives and
+  refused, leaving nothing, when it is not gzip, when its digest is not
+  the one given, and beyond `HUB_MAX_ARCHIVE_BYTES` (100MB by default),
+  which is answered 413. The hub's `[tool.muru]` table raises Muru's own
+  limit on a request's body to the same size. The answer is 202 with the
+  deploy, where to ask for it and where to follow it.
+
+- **Following a deploy** reads the hub's record of it, since its early
+  steps are the hub's and make no event at the site: a `deploy` event
+  each time its state, release or message changes, then `finished`. The
+  view hands the request to an ASGI application (Muru's handoff), and
+  answers 501 where the hub cannot, when the caller asks for the deploy
+  instead.
+
+- **A refusal** is JSON with a code and a sentence: 401 with no token
+  that works, 403 where the caller has no right, 404 for a site they may
+  not see, 400 for what they gave. A signed-in browser's session is not
+  a token, and the API takes no cookies.
+
+- **How a call came** is kept for the length of the request
+  (`hub/hosting/callers.py`), so the service layer narrows by the token
+  and the audit entry names it without each view passing it on.
+
+- **The description** is written from a table kept beside the views,
+  and a test fails when a route and the table differ.
+
+Not built: the other actions on a site (rollback, promotion, rollouts,
+restart, maintenance, commands, logs and events), the exchange of a CI
+workflow's token, and Muru's own receiving of an upload at the edge
+(#58).

@@ -143,6 +143,25 @@ their numbers are kept, since issues here name them.
     the client's half of item 1. The tool packs by rules of its own
     until `muructl` does (section 16.5).
 
+19. **An application under `muructl serve` or `muructl run` cannot have
+    the edge receive its uploads,** since upload routes exist only under
+    the daemon
+    ([muruhq/muru#1151](https://github.com/muruhq/muru/issues/1151)).
+    The hub's API reads a source archive from the request's body itself,
+    and raises the limit on a body for every path to let it through
+    (section 2.6.1; #58 here).
+    [muruhq/muru#1154](https://github.com/muruhq/muru/issues/1154)
+    widens it: one table in the project for the request settings of
+    some of an application's paths, of which the upload is the first
+    use.
+
+20. **A node's limits on a request are defaults a release can exceed,**
+    since Muru takes a release's own body limit and timeouts ahead of
+    its host's and the node's. A site runs code that is not the
+    platform's, so it needs ceilings a project's settings cannot pass
+    ([muruhq/muru#1153](https://github.com/muruhq/muru/issues/1153);
+    #59 here). Nothing bounds them until then.
+
 ## 11.3 Needed for stage 1
 
 Beyond muruhq/muru#146 and muruhq/muru#148, stage 1 (section 12) needs of

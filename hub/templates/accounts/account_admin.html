@@ -27,6 +27,9 @@
 <h2>Set its entitlements</h2>
 {% include "accounts/_entitlements_form.html" %}
 
+<h2>Its tokens</h2>
+{% include "accounts/_tokens.html" with none="The account has no tokens." %}
+
 <h2>Give it a new password</h2>
 <form method="post" action="{% url 'account-reset-password' account.get_username %}" class="card narrow-form">
   {% csrf_token %}

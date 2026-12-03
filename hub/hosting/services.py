@@ -1,20 +1,22 @@
 """The hub's actions on sites.
 
-Pages and management commands, and later the Actions API and the MCP
-server, all act through this module, so that who may do what is decided in
+Pages, management commands and the API, and later the MCP server, all act
+through this module, so that who may do what is decided in
 one place (specification sections 5.4 and 10.1) and every action is traced
 the same way (section 14.2).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Container
+import re
+from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
 import wrapture
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.urls import reverse
@@ -22,10 +24,10 @@ from muruhosting_stubs.muru.admin.v1 import admin_pb2
 
 from hub.accounts.entitlements import entitlements_of
 from hub.accounts.models import Group, GroupMembership, User
-from hub.hosting import audit, tasks
+from hub.hosting import archives, audit, callers, tasks
 from hub.hosting.archives import Archive, archive_directory
 from hub.hosting.helper import HelperClient, HelperError
-from hub.hosting.models import APP, AuditEntry, Deploy, Site, SiteMembership
+from hub.hosting.models import APP, AuditEntry, Deploy, Site, SiteMembership, Token, site_name
 from hub.refusals import ActionRefused as ActionRefused
 from hub.refusals import NotPermitted as NotPermitted
 from hub.tracing import observed
@@ -49,10 +51,18 @@ def sites_visible_to(user: User) -> QuerySet[Site]:
 
     Those are every site for a platform admin, and otherwise the sites they
     own, those they are named on as a member or a viewer, and those in a
-    group they lead.
+    group they lead. A request that came with a token sees only the sites
+    the token reaches.
     """
 
     sites = Site.objects.select_related("owner", "group")
+    token = callers.token()
+
+    if token is not None and token.kind == Token.Kind.DEPLOY:
+        return sites.filter(deploy_tokens=token)
+
+    if token is not None and not token.all_sites:
+        sites = sites.filter(pk__in=token.sites.values("pk"))
 
     if user.is_platform_admin:
         return sites
@@ -99,18 +109,51 @@ def may_operate(user: User, site: Site) -> bool:
     return any(rule in OPERATES for rule in roles_on(user, site))
 
 
+def admit_operator(site: Site, actor: User | None) -> AuditEntry.Rule:
+    """Find the rule that lets someone act on a site as a member does, or refuse them."""
+
+    return _admit(site, actor, OPERATES)
+
+
 def may_manage_access(user: User, site: Site) -> bool:
     """Say whether a person may name a site's members and viewers: its owner, or an admin."""
 
     return any(rule in MANAGES for rule in roles_on(user, site))
 
 
-def _admit(site: Site, actor: User | None, allowed: tuple[AuditEntry.Rule, ...]) -> AuditEntry.Rule:
+def _admit(
+    site: Site,
+    actor: User | None,
+    allowed: tuple[AuditEntry.Rule, ...],
+    deploys: bool = False,
+) -> AuditEntry.Rule:
     """Find the rule that lets a person take an action on a site, or refuse it.
 
-    With nobody behind it the action comes from a management command, run by
-    whoever has the hub's own machine.
+    A token can only narrow what its holder may do (specification section
+    5.9): a deploy token takes the one action that `deploys`, on its own
+    site, and a personal token takes none it was made read-only for and none
+    on a site it does not reach. With no token and nobody behind it the
+    action comes from a management command, run by whoever has the hub's
+    own machine.
     """
+
+    token = callers.token()
+
+    if token is not None and token.kind == Token.Kind.DEPLOY:
+        if not deploys or not token.covers(site):
+            raise NotPermitted("A deploy token deploys to its own site and does nothing else.")
+
+        return Rule.DEPLOY_TOKEN
+
+    if token is not None:
+        if actor is None:
+            raise NotPermitted("A personal token acts for its person alone.")
+
+        if token.read_only:
+            raise NotPermitted("This token only reads.")
+
+        if not token.covers(site):
+            raise NotPermitted("This token does not reach that site.")
 
     if actor is None:
         return Rule.MACHINE
@@ -130,6 +173,30 @@ def _admit(site: Site, actor: User | None, allowed: tuple[AuditEntry.Rule, ...])
     raise NotPermitted("You may look at this site but not change it.")
 
 
+def _see(site: Site, viewer: User | None, follows: bool = False) -> None:
+    """Refuse someone who may not see a site, for a read of it.
+
+    Every read of a site comes through here, so that no caller has to
+    remember to ask first (specification section 5.4.1). A deploy token
+    reads what `follows` a deploy and nothing else. With no token and nobody
+    asking, the read comes from the hub's own machine.
+    """
+
+    token = callers.token()
+
+    if token is not None and token.kind == Token.Kind.DEPLOY:
+        if not follows or not token.covers(site):
+            raise NotPermitted("A deploy token deploys to its own site and does nothing else.")
+
+        return
+
+    if token is not None and (viewer is None or not token.covers(site)):
+        raise NotPermitted("This token does not reach that site.")
+
+    if viewer is not None and not roles_on(viewer, site):
+        raise NotPermitted("You may not see this site.")
+
+
 def find_site(slug: str) -> Site:
     """Find a site by its OWNER/NAME, or refuse with why not."""
 
@@ -139,6 +206,33 @@ def find_site(slug: str) -> Site:
         return Site.objects.select_related("owner").get(owner__username=owner, name=name)
     except Site.DoesNotExist:
         raise ActionRefused(f"There is no site {slug}.") from None
+
+
+def check_registration(owner: User, name: str) -> None:
+    """Refuse a site that could not be registered, before anything is started for it.
+
+    A site is refused when its name is not one a site may have, when its
+    owner already has a site of that name, and beyond the number of sites
+    the owner may have (specification section 5.3).
+    """
+
+    try:
+        site_name(name)
+    except ValidationError as error:
+        raise ActionRefused(
+            f"{name} is not a name a site may have. {' '.join(error.messages)}"
+        ) from None
+
+    if Site.objects.filter(owner=owner, name=name).exists():
+        raise ActionRefused(f"The site {owner.username}/{name} already exists.")
+
+    owned, allowed = Site.objects.filter(owner=owner).count(), entitlements_of(owner).max_sites
+
+    if owned >= allowed:
+        raise ActionRefused(
+            f"{owner.username} owns {owned} of the {allowed} sites the account may have. "
+            "An admin can raise the number on the account's page."
+        )
 
 
 @observed(label="sites.register_local", capture="none")
@@ -153,8 +247,7 @@ def register_local_site(
     sites the owner may have (section 5.3).
     """
 
-    if Site.objects.filter(owner=owner, name=name).exists():
-        raise ActionRefused(f"The site {owner.username}/{name} already exists.")
+    check_registration(owner, name)
 
     site = Site(
         owner=owner,
@@ -167,15 +260,11 @@ def register_local_site(
         helper_token=token,
         site_dir=site_dir,
     )
-    site.full_clean()
 
-    owned, allowed = Site.objects.filter(owner=owner).count(), entitlements_of(owner).max_sites
-
-    if owned >= allowed:
-        raise ActionRefused(
-            f"{owner.username} owns {owned} of the {allowed} sites the account may have. "
-            "An admin can raise the number on the account's page."
-        )
+    try:
+        site.full_clean()
+    except ValidationError as error:
+        raise ActionRefused(" ".join(error.messages)) from None
 
     with transaction.atomic():
         site.save()
@@ -236,6 +325,7 @@ def deploy_directory(
         raise ActionRefused(f"{directory} is not a directory.")
 
     archive = archive_directory(directory)
+    state = archives.git_state(directory)
 
     deploy = start_deploy(
         site,
@@ -243,6 +333,8 @@ def deploy_directory(
         prefix=archive.commit[:12] or "local",
         description=f"From {directory}",
         hold=hold,
+        ref=state.ref,
+        dirty=state.dirty,
     )
     _record(
         site,
@@ -257,6 +349,80 @@ def deploy_directory(
     return deploy
 
 
+# What a deploy may say of where its code came from.
+
+COMMIT = re.compile(r"^[0-9a-f]{7,64}$")
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+@observed(label="sites.deploy_upload", capture="none")
+def deploy_upload(
+    site: Site,
+    chunks: Iterable[bytes],
+    sha256: str,
+    actor: User | None = None,
+    *,
+    commit: str = "",
+    ref: str = "",
+    dirty: bool | None = None,
+    description: str = "",
+    hold: bool = False,
+) -> Deploy:
+    """Deploy a source archive sent to the hub, as it arrives in pieces.
+
+    Whoever sends it is admitted before any of it is read. What it says of
+    itself, its commit, its branch and whether its tree was clean, is taken
+    as stated and kept with the release (specification section 8.1).
+    """
+
+    rule = _admit(site, actor, OPERATES, deploys=True)
+
+    if not SHA256.match(sha256):
+        raise ActionRefused("Give the archive's SHA-256 as 64 hexadecimal digits.")
+
+    if commit and not COMMIT.match(commit):
+        raise ActionRefused("Give the commit as its hexadecimal id.")
+
+    if len(ref) > 255 or len(description) > 255:
+        raise ActionRefused("A branch and a description are at most 255 characters each.")
+
+    with wrapture.block("upload:store"):
+        archives.receive(_archive_store(), chunks, sha256, settings.HUB_MAX_ARCHIVE_BYTES)
+
+    # The source's directory at the site is named for the bytes sent, since
+    # the commit is only what the sender said.
+
+    deploy = _queue_deploy(
+        site,
+        sha256,
+        name=f"upload-{sha256[:12]}",
+        commit=commit,
+        ref=ref,
+        dirty=dirty,
+        description=description or "Uploaded",
+        hold=hold,
+    )
+    _record(
+        site,
+        actor,
+        rule,
+        "deploy",
+        description or f"Archive {sha256[:12]}",
+        "Queued, held." if hold else "Queued.",
+        deploy=deploy,
+    )
+
+    return deploy
+
+
+def _archive_store() -> Path:
+    """Say where the hub keeps source archives until they have gone to their sites."""
+
+    store: Path = settings.DATA_DIR / "archives"
+
+    return store
+
+
 def start_deploy(
     site: Site,
     archive: Archive,
@@ -265,28 +431,53 @@ def start_deploy(
     description: str,
     env: dict[str, str] | None = None,
     hold: bool = False,
+    ref: str = "",
+    dirty: bool | None = None,
 ) -> Deploy:
     """Keep a source archive, record a deploy of it and queue the job that carries it out."""
 
-    # The archive is kept in the hub's data directory, named for its digest,
-    # until the job sends it to the site.
-
-    directory: Path = settings.DATA_DIR / "archives"
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{archive.sha256}.tar.gz"
-    path.write_bytes(archive.data)
+    archives.keep(_archive_store(), archive)
 
     # A source's directory at the site is named for what it holds, so the
     # same files deployed twice share one directory.
 
     name = prefix if prefix == archive.commit[:12] else f"{prefix}-{archive.sha256[:12]}"
 
+    return _queue_deploy(
+        site,
+        archive.sha256,
+        name=name,
+        commit=archive.commit,
+        ref=ref,
+        dirty=dirty,
+        description=description,
+        env=env,
+        hold=hold,
+    )
+
+
+def _queue_deploy(
+    site: Site,
+    sha256: str,
+    *,
+    name: str,
+    commit: str,
+    ref: str,
+    dirty: bool | None,
+    description: str,
+    env: dict[str, str] | None = None,
+    hold: bool = False,
+) -> Deploy:
+    """Record a deploy of an archive the hub holds, and queue the job that carries it out."""
+
     deploy = Deploy.objects.create(
         site=site,
         source_name=name,
-        archive=path.name,
-        sha256=archive.sha256,
-        commit=archive.commit,
+        archive=archives.path_of(_archive_store(), sha256).name,
+        sha256=sha256,
+        commit=commit,
+        ref=ref,
+        dirty=dirty,
         description=description,
         env=env or {},
         hold=hold,
@@ -656,8 +847,13 @@ RUN_LINES_SHOWN = 500
 
 
 @observed(label="sites.command_run")
-def command_run(site: Site, run: int) -> CommandRun | None:
-    """Find a run of one of a site's commands, or None when the site has no such run."""
+def command_run(site: Site, run: int, viewer: User | None) -> CommandRun | None:
+    """Find a run of one of a site's commands for someone who may see the site.
+
+    The answer is None when the site has no such run.
+    """
+
+    _see(site, viewer)
 
     if not site.helper_address:
         return None
@@ -702,8 +898,14 @@ RUNS_SHOWN = 10
 
 
 @observed(label="sites.live")
-def live_site(site: Site, feed: bool = True) -> LiveSite:
-    """Ask a site's daemon for its releases, newest first, and with `feed` its events and log."""
+def live_site(site: Site, viewer: User | None, feed: bool = True) -> LiveSite:
+    """Ask a site's daemon what it holds, for someone who may see the site.
+
+    The answer has its releases, newest first, and with `feed` its events
+    and log.
+    """
+
+    _see(site, viewer)
 
     if not site.helper_address:
         return LiveSite(releases=[], error="The site has no helper to ask.")
@@ -736,6 +938,28 @@ def live_site(site: Site, feed: bool = True) -> LiveSite:
         commands=commands,
         command_runs=runs,
     )
+
+
+@observed(label="sites.deploys")
+def deploys_of(site: Site, viewer: User | None, newest: int = 20) -> list[Deploy]:
+    """List a site's newest deploys for someone who may see the site."""
+
+    _see(site, viewer)
+
+    return list(site.deploys.all()[:newest])
+
+
+@observed(label="sites.deploy")
+def deploy_of(site: Site, deploy: int, viewer: User | None) -> Deploy:
+    """Find one of a site's deploys, for someone who may see the site or follow the deploy."""
+
+    _see(site, viewer, follows=True)
+    found = site.deploys.filter(pk=deploy).first()
+
+    if found is None:
+        raise ActionRefused(f"{site.slug} has no deploy {deploy}.")
+
+    return found
 
 
 def _account(username: str) -> User:

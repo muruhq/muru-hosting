@@ -1,8 +1,9 @@
-"""The sites the hub manages, and the deploys it has made to them."""
+"""The sites the hub manages, the deploys it has made to them, and the tokens that reach it."""
 
 from django.conf import settings
 from django.core.validators import RegexValidator
 from django.db import models
+from django.utils import timezone
 
 # A site's name becomes part of a hostname and of a Kubernetes namespace, so
 # it is a DNS label.
@@ -142,6 +143,14 @@ class Deploy(models.Model):
     )
     sha256 = models.CharField(max_length=64)
     commit = models.CharField(max_length=64, blank=True)
+    ref = models.CharField(
+        max_length=255, blank=True, help_text="The branch or tag the source was at, as stated."
+    )
+    dirty = models.BooleanField(
+        null=True,
+        blank=True,
+        help_text="Whether the source had uncommitted changes; unknown where nobody said.",
+    )
     description = models.CharField(max_length=255, blank=True)
     source_path = models.CharField(
         max_length=1024,
@@ -171,6 +180,88 @@ class Deploy(models.Model):
         return f"{self.site.slug} {self.release or self.source_name}"
 
 
+class Token(models.Model):
+    """A token that reaches the hub's API in place of a signed-in browser.
+
+    A personal token is a person's, and can do what the person can, narrowed
+    to the sites and the reading it was made for. A deploy token is a
+    site's, and can deploy to that site and follow the deploy (specification
+    section 5.9). Only a digest of a token is kept: the token itself is
+    shown once, when it is made. A token is revoked, never deleted, so that
+    the audit entries that name it keep saying which it was.
+    """
+
+    class Kind(models.TextChoices):
+        """Whose a token is, and so what it can do."""
+
+        PERSONAL = "personal", "Personal"
+        DEPLOY = "deploy", "Deploy"
+
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="tokens",
+        help_text="Whose a personal token is, or who made a deploy token; nobody for one made "
+        "on the hub's own machine.",
+    )
+    site = models.ForeignKey(
+        Site,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="deploy_tokens",
+        help_text="The site a deploy token deploys to.",
+    )
+    name = models.CharField(max_length=80, help_text="What the token is for, in its maker's words.")
+    prefix = models.CharField(max_length=16, help_text="How the token starts, to tell it by.")
+    digest = models.CharField(max_length=64, unique=True, help_text="The token's SHA-256.")
+    read_only = models.BooleanField(default=False, help_text="Whether the token only reads.")
+    all_sites = models.BooleanField(
+        default=True,
+        help_text="Whether a personal token reaches every site its person can, or only those "
+        "listed.",
+    )
+    sites = models.ManyToManyField(
+        Site,
+        blank=True,
+        related_name="+",
+        help_text="The sites a personal token is narrowed to, where it is.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-created_at", "-id")
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()} token {self.name}"
+
+    @property
+    def expired(self) -> bool:
+        """Say whether the token's time has run out."""
+
+        return self.expires_at is not None and self.expires_at <= timezone.now()
+
+    @property
+    def live(self) -> bool:
+        """Say whether the token still works: neither revoked nor expired."""
+
+        return self.revoked_at is None and not self.expired
+
+    def covers(self, site: Site) -> bool:
+        """Say whether the token reaches a site at all, whatever its holder may do there."""
+
+        if self.kind == Token.Kind.DEPLOY:
+            return self.site_id == site.pk
+
+        return self.all_sites or self.sites.filter(pk=site.pk).exists()
+
+
 class AuditEntry(models.Model):
     """One action taken through the hub: who took it, by what right, what it was and how it ended.
 
@@ -184,6 +275,7 @@ class AuditEntry(models.Model):
 
         PAGE = "page", "A page"
         COMMAND = "command", "A management command"
+        API = "api", "The API"
 
     class Rule(models.TextChoices):
         """The rule that admitted whoever took the action.
@@ -199,6 +291,7 @@ class AuditEntry(models.Model):
         SITE_VIEWER = "site-viewer", "Site viewer"
         GROUP_LEAD = "group-lead", "Group lead"
         SELF = "self", "Their own account"
+        DEPLOY_TOKEN = "deploy-token", "A deploy token of the site"
         MACHINE = "machine", "The hub's own machine"
 
     site = models.ForeignKey(
@@ -229,6 +322,14 @@ class AuditEntry(models.Model):
         help_text="The rule that admitted them; empty on entries made before it was recorded.",
     )
     via = models.CharField(max_length=16, choices=Via.choices)
+    token = models.ForeignKey(
+        "Token",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        help_text="The token the action came with, for one that came through the API.",
+    )
     action = models.CharField(max_length=32, help_text="The action, such as roll-back.")
     detail = models.CharField(max_length=255, blank=True, help_text="What it was taken with.")
     calls = models.JSONField(

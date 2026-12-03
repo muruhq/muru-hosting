@@ -38,6 +38,7 @@ dev = [
     "muru-hosting-helper",
     "grpcio-tools>=1.85.4",
     "types-grpcio>=1.85.0.20261028",
+    "types-protobuf>=7.35.1.20261122",
 ]
 docs = [
     "furo>=2024.8.6",
@@ -59,6 +60,14 @@ entrypoint = "hub.wsgi:application"
 # loop, which is how a site's page is streamed its log and events without
 # holding a thread (specification section 2.1).
 handoff = "asgi"
+
+# A source archive is uploaded to the hub's API as a request body
+# (specification section 2.6), which Muru's default limit of 10MB would
+# refuse at the edge. The hub's own limit, HUB_MAX_ARCHIVE_BYTES, is the
+# same size by default and is what a caller is told of. The limit is
+# raised for every path only because a project under `muructl serve` has
+# no upload routes to raise it for one (muruhq/muru#1151; #58 here).
+max_body_size = "100MB"
 
 # The import report records what each import cost as the hub loads, for
 # `muructl debug imports`. It is wanted for development runs alone, and is

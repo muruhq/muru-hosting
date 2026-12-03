@@ -13,7 +13,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from hub.accounts.models import Group, User
-from hub.hosting import live, services
+from hub.hosting import live, services, tokens
 from hub.hosting.models import Site, SiteMembership
 
 # The states of a release that traffic can be moved to: started and held,
@@ -57,8 +57,8 @@ def _site_context(request: HttpRequest, found: Site, feed: bool = True) -> dict[
     """
 
     assert isinstance(request.user, User)
-    live = services.live_site(found, feed=feed)
-    deploys = list(found.deploys.all()[:20])
+    live = services.live_site(found, request.user, feed=feed)
+    deploys = services.deploys_of(found, request.user)
 
     # Where a release's code came from is what its deploy recorded with it,
     # whoever made it.
@@ -115,7 +115,7 @@ def _site_context(request: HttpRequest, found: Site, feed: bool = True) -> dict[
         "deploys": deploys,
         "events": events,
         "log": "\n".join(live.log),
-        "audit": list(found.audit_entries.select_related("actor")[:20]),
+        "audit": list(found.audit_entries.select_related("actor", "token")[:20]),
         "roles": [rule.label for rule in services.roles_on(request.user, found)],
         "may_operate": services.may_operate(request.user, found),
         "may_manage_access": services.may_manage_access(request.user, found),
@@ -356,7 +356,11 @@ def command(request: HttpRequest, owner: str, name: str, command: str) -> HttpRe
     found = _operable_site(request, owner, name)
     assert isinstance(request.user, User)
     declared = next(
-        (item for item in services.live_site(found, feed=False).commands if item.name == command),
+        (
+            item
+            for item in services.live_site(found, request.user, feed=False).commands
+            if item.name == command
+        ),
         None,
     )
 
@@ -383,7 +387,7 @@ def run(request: HttpRequest, owner: str, name: str, run: int) -> HttpResponse:
     assert isinstance(request.user, User)
 
     try:
-        shown = services.command_run(found, run)
+        shown = services.command_run(found, run, request.user)
     except services.ActionRefused as refused:
         messages.error(request, str(refused))
         shown = None
@@ -410,12 +414,13 @@ def run_stream(request: HttpRequest, owner: str, name: str, run: int) -> HttpRes
     """Stream a run's output to its page until the run ends, as `site_stream` does a site's log."""
 
     found = _visible_site(request, owner, name)
+    assert isinstance(request.user, User)
     bridge = request.META.get("muru.wsgi_to_asgi")
 
     # The run must be this site's before its output is sent anywhere.
 
     try:
-        shown = services.command_run(found, run)
+        shown = services.command_run(found, run, request.user)
     except services.ActionRefused:
         shown = None
 
@@ -450,6 +455,43 @@ def run_stop(request: HttpRequest, owner: str, name: str, run: int) -> HttpRespo
         messages.error(request, str(refused))
 
     return redirect("site-run", owner, name, run)
+
+
+def site_tokens(request: HttpRequest, owner: str, name: str) -> HttpResponse:
+    """List a site's deploy tokens for whoever may deploy to it, and make one.
+
+    A token just made is shown on the page that answers its making, this
+    once, since it is kept nowhere to show again.
+    """
+
+    found = _operable_site(request, owner, name)
+    assert isinstance(request.user, User)
+    form, made = {"name": "", "days": ""}, None
+
+    if request.method == "POST":
+        form = {"name": request.POST.get("name", ""), "days": request.POST.get("days", "").strip()}
+
+        try:
+            if form["days"] and not form["days"].isdecimal():
+                raise services.ActionRefused("Give how many days the token lasts as a number.")
+
+            days = int(form["days"]) if form["days"] else None
+            token, secret = tokens.make_deploy(found, form["name"], days, request.user)
+        except services.ActionRefused as refused:
+            messages.error(request, str(refused))
+        else:
+            form, made = {"name": "", "days": ""}, {"token": token, "secret": secret}
+
+    return render(
+        request,
+        "hosting/tokens.html",
+        {
+            "site": found,
+            "tokens": tokens.deploy_tokens_of(found),
+            "token_form": form,
+            "made": made,
+        },
+    )
 
 
 def access(request: HttpRequest, owner: str, name: str) -> HttpResponse:

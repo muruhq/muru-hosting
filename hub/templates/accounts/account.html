@@ -1,7 +1,31 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Your account{% endblock %}
 {% block content %}
 <h1>{{ account.get_username }}{% if account.is_platform_admin %} <span class="tag">platform admin</span>{% endif %}</h1>
 <p><a href="{% url 'account-password' %}">Change your password</a></p>
 {% include "accounts/_account.html" %}
+
+<h2 id="tokens">Tokens</h2>
+<p>A personal token reaches the hub's API as you, for a command line tool or a script. It can do what you can, narrowed to what you choose here, and stops working when it expires, when you revoke it or when your account is disabled.</p>
+{% include "accounts/_tokens.html" with none="You have no tokens." %}
+<form method="post" action="{% url 'account-token' %}" class="card">
+  {% csrf_token %}
+  <div class="row">
+    <div class="grow">
+      <label for="token-name">What the token is for</label>
+      <input type="text" id="token-name" name="name" required maxlength="80" autocomplete="off" value="{{ token_form.name }}">
+    </div>
+    <div>
+      <label for="token-days">Lasts, in days</label>
+      <input type="number" id="token-days" name="days" required min="1" max="366" value="{{ token_form.days }}">
+    </div>
+  </div>
+  <label for="token-sites">Only these sites, each as OWNER/NAME, separated by spaces</label>
+  <input type="text" id="token-sites" name="sites" autocomplete="off" spellcheck="false" value="{{ token_form.sites }}" aria-describedby="token-sites-help">
+  <p id="token-sites-help" class="muted small">Leave it empty for every site you can see.</p>
+  <p class="check"><input type="checkbox" id="token-read-only" name="read_only" value="1"{% if token_form.read_only %} checked{% endif %}> <label for="token-read-only">Read only: the token looks and changes nothing</label></p>
+  <button type="submit">Make a token</button>
+</form>
+<script src="{% static 'hub/confirm.js' %}" defer></script>
 {% endblock %}

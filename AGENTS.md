@@ -287,7 +287,8 @@ the pre-commit hook, and inserts the missing blank lines with `--fix`.
 | `just manage ARGS` | A `manage.py` command with the development settings, such as `just manage createsuperuser` |
 | `just site-up OWNER/NAME` | Start a site on this machine (its own Muru daemon and the site helper) and register it with the hub, which deploys the hello site to it once `just worker` runs |
 | `just site-down OWNER/NAME` | Forget a site on this machine, stop its daemon and helper and remove its directories |
-| `just deploy OWNER/NAME PATH` | Deploy a directory to a site |
+| `just site-start OWNER/NAME` | Start the daemon and helper of a site already registered, as after this machine restarts |
+| `just deploy OWNER/NAME PATH` | Deploy a directory to a site through the running hub's API and follow the deploy; `--hold` starts the release without traffic |
 | `just viewer` | Run otel-desktop-viewer, which receives the hub's traces at localhost:4318 and shows them at http://localhost:8000/ |
 | `just stubs` | Regenerate the gRPC stubs from the `admin.proto` the pinned `muructl` writes out (`muructl proto export`) |
 | `just docs` | Build the documentation from nothing, with warnings as errors |
@@ -307,7 +308,7 @@ about this project belong in this file, not in that skill.
 
 | Path | Holds |
 | --- | --- |
-| `hub/` | The hub's Django project: `accounts/` for accounts, groups and entitlements, `hosting/` for sites, who is on them and the audit log, with `manage.py` and its `[tool.muru]` settings at the root |
+| `hub/` | The hub's Django project: `accounts/` for accounts, groups and entitlements, `hosting/` for sites, who is on them, tokens and the audit log, `api/` for the API, with `manage.py` and its `[tool.muru]` settings at the root |
 | `helper/` | The site helper, a gRPC service Muru serves beside each site's daemon: the allowlisted proxy of `muru.admin.v1` and the Sources service |
 | `hello/` | The hello site, the project every new site is given as its first release |
 | `examples/` | A Flask and a FastAPI project to deploy to a site while working on the hub, each a project of its own |
@@ -316,5 +317,5 @@ about this project belong in this file, not in that skill.
 | `tests/` | The tests of the hub and the helper, some against a real daemon |
 | `tracing/` | wrapture's configuration for the hub, used when tracing is on |
 | `docs/` | Sphinx documentation: the design specification and ADRs under `docs/project/`, user documentation beside them |
-| `scripts/` | The repository's checks |
+| `scripts/` | The repository's checks, and the scripts behind `just site-up` and `just deploy` |
 | `scratch/` | Temporary working files, ignored by git |

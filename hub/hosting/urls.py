@@ -23,6 +23,7 @@ urlpatterns = [
     path(f"{SITE}runs/<int:run>/", views.run, name="site-run"),
     path(f"{SITE}runs/<int:run>/stream/", views.run_stream, name="site-run-stream"),
     path(f"{SITE}runs/<int:run>/stop/", views.run_stop, name="site-run-stop"),
+    path(f"{SITE}tokens/", views.site_tokens, name="site-tokens"),
     path(f"{SITE}access/", views.access, name="site-access"),
     path(f"{SITE}access/set/", views.access_set, name="site-access-set"),
     path(f"{SITE}access/group/", views.access_group, name="site-access-group"),

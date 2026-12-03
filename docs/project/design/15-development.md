@@ -65,7 +65,8 @@ work on the helper and the hub.
 - **Settings come from the environment:** `HUB_DEBUG`, `HUB_SECRET_KEY`
   (required unless `HUB_DEBUG` is on), `HUB_ALLOWED_HOSTS`, `HUB_SIGN_IN`
   (`local` unless it says otherwise), `HUB_ADMIN_SITE`,
-  `HUB_DEPLOY_FROM_DISK`, the entitlements' defaults (section 5.3.1) and
+  `HUB_DEPLOY_FROM_DISK`, `HUB_MAX_ARCHIVE_BYTES` (the largest source
+  archive the API takes), the entitlements' defaults (section 5.3.1) and
   `DATABASE_URL`. The `just` recipes give a development run `HUB_DEBUG=1`,
   `HUB_ADMIN_SITE=1` and `HUB_DEPLOY_FROM_DISK=1`.
 
@@ -80,8 +81,12 @@ work on the helper and the hub.
 - **Nothing outside the checkout is needed to start:** the hub runs
   from a fresh checkout after `manage.py createsuperuser` (section 5.8),
   and a site is deployed with the command line tool against the local
-  hub, or from a directory with `manage.py deploy_site` (`just deploy`),
-  which goes through the same deploy job.
+  hub. Until the tool exists, `just deploy OWNER/NAME PATH` stands in for
+  it (`scripts/deploy.py`): it makes a deploy token that lasts minutes,
+  archives the directory, uploads it to the running hub's API and
+  follows the deploy to its end, so the development path is the API's.
+  `manage.py deploy_site` deploys a directory with no hub running to
+  call, through the same deploy job.
 
 - **Deploying from the hub's disk is a development setting,**
   `HUB_DEPLOY_FROM_DISK`, which the `just` recipes turn on. It is off by
@@ -120,8 +125,11 @@ directories on the developer's machine, run as the developer's own user.
   helper's address and token, the site's directory and its address on a
   site of the `local` kind. The owner's account must exist, and the site
   is refused beyond the number of sites the owner may have (section
-  5.3). `just site-down OWNER/NAME` forgets the site,
-  stops both and removes the directories. The hub's job for creating a
+  5.3). The recipe asks the hub first (`register_site --check`), so a
+  site that would be refused has nothing started for it. `just
+  site-start OWNER/NAME` starts the daemon and helper of a site already
+  registered, as after the machine restarts. `just site-down OWNER/NAME`
+  forgets the site, stops both and removes the directories. The hub's job for creating a
   `local` site starts nothing: it deploys the hello site through the
   helper, as for any site (section 7.1). Removing one forgets it.
 
@@ -281,5 +289,6 @@ CI.
   are checked against it, so a change to one that breaks the other fails
   a test.
 
-- **`just deploy` uses it** once it can deploy, so the development path
-  is the one a member uses.
+- **`just deploy` uses it** once it can deploy, in place of the script
+  that stands in for it (section 15.2), so the development path is the
+  one a member uses.

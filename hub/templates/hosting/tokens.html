@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Deploy tokens of {{ site.slug }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{% url 'home' %}">Sites</a> / <a href="{% url 'site' site.owner.get_username site.name %}">{{ site.slug }}</a> /</p>
+<h1>Deploy tokens of {{ site.slug }}</h1>
+<p>A deploy token deploys to this site through the hub's API and follows the deploy, and does nothing else. It is for a CI system, which keeps it as a secret. Whoever may deploy to the site makes and revokes them.</p>
+{% include "accounts/_tokens.html" with none="The site has no deploy tokens." %}
+<form method="post" action="{% url 'site-tokens' site.owner.get_username site.name %}" class="card row">
+  {% csrf_token %}
+  <div class="grow">
+    <label for="token-name">What the token is for</label>
+    <input type="text" id="token-name" name="name" required maxlength="80" autocomplete="off" value="{{ token_form.name }}">
+  </div>
+  <div>
+    <label for="token-days">Lasts, in days</label>
+    <input type="number" id="token-days" name="days" min="1" max="366" value="{{ token_form.days }}" aria-describedby="token-days-help">
+  </div>
+  <button type="submit">Make a deploy token</button>
+  <p id="token-days-help" class="muted small check">Leave the days empty for a token that lasts until it is revoked.</p>
+</form>
+<script src="{% static 'hub/confirm.js' %}" defer></script>
+{% endblock %}

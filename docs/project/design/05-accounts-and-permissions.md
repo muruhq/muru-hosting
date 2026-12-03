@@ -110,8 +110,15 @@ they have no right to, and shows no action it would refuse.
 
 - **Seeing a site** (`sites_visible_to`): its owner, the accounts named
   on it as members or viewers, the leads of its group, and platform
-  admins. Reading a site's state, releases, log, events, command runs and
-  activity asks only this.
+  admins. Reading a site's state, releases, log, events, command runs,
+  deploys and activity asks only this. The service layer's reads of a
+  site take whoever is asking and refuse someone who may not see it, as
+  its actions do, so that a page, the API and anything else that reads
+  cannot forget to ask.
+
+- **A token** narrows all of the above and adds nothing (section
+  5.9.1). An action or a read that came with one is refused where the
+  token does not reach, whatever its person may do.
 
 - **Acting on a site** (`may_operate`): its owner, its members and
   platform admins. That covers deploying, rollback, promotion, rollouts,
@@ -180,11 +187,16 @@ Each action adds an entry, whether it was taken on a site, an account or
 a group:
 
 - **Who took it,** or nobody for a management command run on the hub's
-  machine, and whether it came from a page or a command.
+  machine or for a deploy token, and whether it came from a page, a
+  command or the API.
+
+- **The token it came with,** for one that came through the API. A
+  token is revoked and never deleted, so an entry goes on naming it.
 
 - **The rule that admitted them:** platform admin, site owner, site
   member, group lead, their own account (a person changing their own
-  password) or the hub's own machine.
+  password, or making or revoking a token of their own), a deploy token
+  of the site, or the hub's own machine.
 
 - **What it was taken on,** in words as well as by the site, so that an
   entry outlives a site that is forgotten.
@@ -205,9 +217,12 @@ A site's page lists its latest entries as its activity, to everyone who
 sees the site, and a platform admin reads the whole log on a page of its
 own. A password is never in an entry.
 
-Not recorded, because what they come from is not built: the API and MCP
-as ways an action came, the token and the client's name, and a trusted
-publisher with its workflow run. Reading is not recorded.
+Making and revoking a token are actions like any other, and a token
+itself is never in an entry.
+
+Not recorded, because what they come from is not built: MCP as a way an
+action came, the client's name, and a trusted publisher with its workflow
+run. Reading is not recorded.
 
 ## 5.8 Local accounts
 
@@ -264,3 +279,46 @@ command line tool, CI and an MCP client.
 - **A deploy token is a secret someone has to keep,** in a CI system's
   settings. It is how CI deploys until trusted publishing, which needs
   none.
+
+### 5.9.1 What is built so far
+
+Personal tokens and deploy tokens, checked on every call of the API
+(section 2.6.1).
+
+- **A personal token** is made on the person's account page, with a
+  name, a number of days it lasts (at most 366), whether it only reads,
+  and optionally the sites it reaches, each of which the person must be
+  able to see. It starts `mhp_`.
+
+- **A deploy token** is made on a page of the site's own by whoever may
+  deploy to the site, with a name and a number of days, or none for one
+  that lasts until it is revoked. It starts `mhd_`. `manage.py
+  deploy_token OWNER/NAME` makes one on the hub's own machine that lasts
+  minutes, which `just deploy` uses.
+
+- **Kept as a digest.** A token is 32 random bytes, shown on the page
+  that answers its making and never again, and the hub keeps its SHA-256
+  and how it starts.
+
+- **What narrows.** A personal token acts as its person, so every rule
+  of section 5.4.1 is asked of the person at the moment of the call. On
+  top of that a read-only token takes no action, and a token made for
+  some sites sees and reaches no other. A token narrowed to sites that
+  have all since been removed reaches nothing, not everything.
+
+- **What a deploy token does:** uploading an archive to its site, asking
+  how a deploy of its site stands, and following one. Everything else
+  refuses it, in the service layer as well as in the API's views. The
+  audit entry of its deploy names the token and nobody.
+
+- **What ends a token:** its expiry, its revoking, and for a personal
+  token the disabling of its account. A person revokes their own,
+  whoever may deploy to a site revokes its deploy tokens, and a platform
+  admin revokes any, from the account's page.
+
+- **A token cannot make or revoke tokens.** Those come from a signed-in
+  person or the hub's own machine.
+
+Not built: signing in from the command line tool, a token's tool sets
+for MCP (section 10.3), publisher tokens (section 8.5), and a list of
+every token for an admin.

@@ -92,6 +92,10 @@ HUB_ADMIN_SITE = _flag("HUB_ADMIN_SITE")
 
 HUB_DEPLOY_FROM_DISK = _flag("HUB_DEPLOY_FROM_DISK")
 
+# The largest source archive the hub takes through its API (section 2.6).
+
+HUB_MAX_ARCHIVE_BYTES = _number("HUB_MAX_ARCHIVE_BYTES", 100 * 1024 * 1024)
+
 # What an account may have until its group or an admin says otherwise
 # (section 5.3). The names are those of the fields that override them.
 

@@ -1,5 +1,9 @@
 # Common steps. `just` lists them.
 
+# A recipe's arguments reach its commands as "$@", so one with a space in
+# it stays one argument. `{{args}}` would join them with spaces.
+set positional-arguments
+
 default:
     @just --list
 
@@ -25,15 +29,15 @@ lint:
 
 # The hub's tests, on SQLite unless DATABASE_URL names Postgres
 test *args:
-    uv run pytest {{args}}
+    uv run pytest "$@"
 
 # Run the hub under Muru at http://127.0.0.1:9080/ without its jobs worker, migrating its database first; arguments go to muructl run, as in `just hub --open`
 hub *args: migrate
-    {{dev}} uv run muructl run --no-services {{args}}
+    {{dev}} uv run muructl run --no-services "$@"
 
 # Run the hub with its jobs worker, a service Muru runs beside it, which a deploy from a site's page needs; arguments go to muructl run, as in `just dev --open`
 dev *args: migrate
-    {{dev}} uv run muructl run {{args}}
+    {{dev}} uv run muructl run "$@"
 
 # Run the hub's jobs worker on its own, beside `just hub`
 worker:
@@ -45,16 +49,21 @@ migrate:
 
 # Start a site on this machine (its own Muru daemon and the site helper) and register it with the hub, as OWNER/NAME
 site-up site:
+    {{dev}} uv run python manage.py register_site {{site}} --check
     {{dev}} uv run python manage.py register_site $(uv run python scripts/local-site.py up {{site}})
+
+# Start the daemon and helper of a site already registered, as after this machine restarts
+site-start site:
+    uv run python scripts/local-site.py up {{site}} > /dev/null
 
 # Forget a site on this machine, stop its daemon and helper and remove its directories
 site-down site:
     -{{dev}} uv run python manage.py forget_site {{site}}
     uv run python scripts/local-site.py down {{site}}
 
-# Deploy a directory to a site, as OWNER/NAME PATH
-deploy site path:
-    {{dev}} uv run python manage.py deploy_site {{site}} {{path}}
+# Deploy a directory to a site through the running hub's API and follow the deploy, as OWNER/NAME PATH, with --hold to start the release without traffic
+deploy site path *args:
+    {{dev}} uv run python scripts/deploy.py "$@"
 
 # Receive the hub's traces at localhost:4318 and show them at http://localhost:8000/
 viewer:
@@ -66,7 +75,7 @@ stubs:
 
 # A manage.py command with the development settings, such as `just manage createsuperuser`
 manage *args:
-    {{dev}} uv run python manage.py {{args}}
+    {{dev}} uv run python manage.py "$@"
 
 # Build the documentation from nothing, with warnings as errors
 docs:

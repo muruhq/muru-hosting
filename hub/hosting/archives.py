@@ -1,14 +1,23 @@
-"""Source archives: a directory made into the tar file a site's helper unpacks."""
+"""Source archives: a directory made into the tar file a site's helper unpacks.
+
+The hub keeps each archive in its data directory, named for its digest,
+until the deploy job has sent it to the site (specification section 8.1).
+"""
 
 from __future__ import annotations
 
 import gzip
 import hashlib
 import io
+import os
 import subprocess
 import tarfile
+import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+
+from hub.refusals import ActionRefused
 
 # What is never part of a source: version control, environments and caches.
 
@@ -60,11 +69,85 @@ def archive_directory(directory: Path) -> Archive:
     return Archive(data=data, sha256=hashlib.sha256(data).hexdigest(), commit=commit_of(directory))
 
 
-def commit_of(directory: Path) -> str:
-    """Return the commit a directory is a clean checkout of, or nothing.
+def path_of(store: Path, sha256: str) -> Path:
+    """Say where an archive with a digest is kept beneath the hub's store of them."""
 
-    A directory with uncommitted changes, or one that is not the top of a
-    git checkout, has no commit to record.
+    return store / f"{sha256}.tar.gz"
+
+
+def keep(store: Path, archive: Archive) -> Path:
+    """Keep an archive made on the hub's own machine in the store, and say where."""
+
+    store.mkdir(parents=True, exist_ok=True)
+    path = path_of(store, archive.sha256)
+    path.write_bytes(archive.data)
+
+    return path
+
+
+# How every gzip file starts.
+
+GZIP_MAGIC = b"\x1f\x8b"
+
+
+def receive(store: Path, chunks: Iterable[bytes], sha256: str, limit: int) -> Path:
+    """Keep an archive that arrives in pieces, and say where, or refuse it.
+
+    It is written to the store as it comes and never held whole in memory.
+    One longer than `limit` bytes, one that is not gzip, and one whose
+    digest is not the one its sender gave, are refused and leave nothing
+    behind. An archive the store already holds is not written twice.
+    """
+
+    store.mkdir(parents=True, exist_ok=True)
+    digest, size = hashlib.sha256(), 0
+    descriptor, name = tempfile.mkstemp(dir=store, suffix=".part")
+    partial = Path(name)
+
+    try:
+        with os.fdopen(descriptor, "wb") as file:
+            for chunk in chunks:
+                if size == 0 and not chunk.startswith(GZIP_MAGIC):
+                    raise ActionRefused("The source is not a gzipped tar archive.")
+
+                size += len(chunk)
+
+                if size > limit:
+                    raise ActionRefused(f"The source archive is larger than {limit} bytes.")
+
+                digest.update(chunk)
+                file.write(chunk)
+
+        if size == 0:
+            raise ActionRefused("No source archive was sent.")
+
+        if digest.hexdigest() != sha256:
+            raise ActionRefused(
+                "The source archive is not the one described: its SHA-256 is "
+                f"{digest.hexdigest()}, not {sha256}."
+            )
+
+        path = path_of(store, sha256)
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+    return path
+
+
+@dataclass(frozen=True)
+class GitState:
+    """Where a directory's code is in git, as far as git can say."""
+
+    commit: str = ""
+    ref: str = ""
+    dirty: bool | None = None
+
+
+def git_state(directory: Path) -> GitState:
+    """Say which commit and branch a directory is at and whether it has uncommitted changes.
+
+    A directory that is not the top of a git checkout has nothing to say.
     """
 
     def git(*arguments: str) -> str | None:
@@ -80,9 +163,22 @@ def commit_of(directory: Path) -> str:
     top = git("rev-parse", "--show-toplevel")
 
     if top is None or Path(top).resolve() != directory.resolve():
-        return ""
+        return GitState()
 
-    if git("status", "--porcelain") != "":
-        return ""
+    return GitState(
+        commit=git("rev-parse", "HEAD") or "",
+        ref=git("symbolic-ref", "--short", "-q", "HEAD") or "",
+        dirty=git("status", "--porcelain") != "",
+    )
 
-    return git("rev-parse", "HEAD") or ""
+
+def commit_of(directory: Path) -> str:
+    """Return the commit a directory is a clean checkout of, or nothing.
+
+    A directory with uncommitted changes, or one that is not the top of a
+    git checkout, has no commit to record.
+    """
+
+    state = git_state(directory)
+
+    return state.commit if state.dirty is False else ""

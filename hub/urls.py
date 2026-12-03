@@ -9,6 +9,7 @@ from django.urls import URLPattern, URLResolver, include, path, re_path
 urlpatterns: list[URLPattern | URLResolver] = [
     path("", include("hub.accounts.urls")),
     path("", include("hub.hosting.urls")),
+    path("api/v1/", include("hub.api.urls")),
 ]
 
 # The Django admin site is a setting of its own (specification section 5.8).

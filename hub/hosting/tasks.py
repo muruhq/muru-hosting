@@ -131,6 +131,12 @@ def release_metadata(deploy: Deploy) -> dict[str, str]:
     if deploy.commit:
         metadata["commit"] = deploy.commit
 
+    if deploy.ref:
+        metadata["ref"] = deploy.ref
+
+    if deploy.dirty is not None:
+        metadata["dirty"] = "true" if deploy.dirty else "false"
+
     return {key: value for key, value in metadata.items() if value}
 
 
