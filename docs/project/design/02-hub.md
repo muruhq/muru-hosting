@@ -212,7 +212,8 @@ deploy token may call:
   next release's when traffic moves, or `event` events whose data is the
   daemon's message. A run's stream is the one its page follows.
 
-- **An upload** is a gzipped tar archive as the request's body, with its
+- **An upload** is a tar archive as the request's body, plain as
+  `muructl source pack` writes one or gzipped, with its
   `sha256` in the query and, optionally, `commit`, `ref`, `dirty`,
   `description`, and how its traffic moves: `strategy` (`switch`, `hold`
   or `canary`, with `steps`, `step_hold` and `min_requests` for a
@@ -220,7 +221,7 @@ deploy token may call:
   `before_traffic`, given once for each declared command to run with the
   release before it takes traffic (section 8.3.1). Whoever sends it is admitted before any of it
   is read. It is written to the hub's data directory as it arrives and
-  refused, leaving nothing, when it is not gzip, when its digest is not
+  refused, leaving nothing, when it is neither form, when its digest is not
   the one given, and beyond `HUB_MAX_ARCHIVE_BYTES` (100MB by default),
   which is answered 413. The hub's `[tool.muru]` table raises Muru's own
   limit on a request's body to the same size. The answer is 202 with the

@@ -408,7 +408,7 @@ def _chunks(request: HttpRequest) -> Iterator[bytes]:
 def deploys(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
     """List a site's newest deploys, or with POST deploy the source archive in the body.
 
-    The archive is a gzipped tar file, sent as the request's body with its
+    The archive is a tar file, gzipped or not, sent as the request's body with its
     SHA-256 and what it says of itself in the query. The answer comes once
     the archive is kept and the deploy is queued, and says where to follow
     it.

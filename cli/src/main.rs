@@ -9,12 +9,12 @@ mod api;
 mod commands;
 mod config;
 mod credentials;
-mod pack;
+mod muru;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 
 /// What a command's exit status says (specification section 16.2).
 pub mod exit {
@@ -199,7 +199,7 @@ pub struct DeployArgs {
     #[arg(long)]
     pub no_wait: bool,
 
-    /// Upload without having the local muructl check that the application loads
+    /// Upload without having muructl check that the application loads
     #[arg(long)]
     pub no_check: bool,
 }
@@ -300,8 +300,22 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
     }
 }
 
+/// Read the command line, under the name the tool was run by.
+///
+/// Run as `muructl hosting`, which muructl says with `MURUCTL` in the
+/// environment, its help and its errors name that command.
+fn parse() -> Cli {
+    if std::env::var_os("MURUCTL").is_none() {
+        return Cli::parse();
+    }
+
+    let matches = Cli::command().bin_name("muructl hosting").get_matches();
+
+    Cli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit())
+}
+
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = parse();
 
     match run(cli) {
         Ok(status) => ExitCode::from(status),

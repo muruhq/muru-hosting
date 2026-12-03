@@ -19,6 +19,8 @@ from pathlib import Path
 
 from hub.refusals import ActionRefused
 
+NOT_AN_ARCHIVE = "The source is not a tar archive, gzipped or not."
+
 # What is never part of a source: version control, environments and caches.
 
 EXCLUDED = frozenset(
@@ -72,7 +74,7 @@ def archive_directory(directory: Path) -> Archive:
 def path_of(store: Path, sha256: str) -> Path:
     """Say where an archive with a digest is kept beneath the hub's store of them."""
 
-    return store / f"{sha256}.tar.gz"
+    return store / f"{sha256}.source"
 
 
 def keep(store: Path, archive: Archive) -> Path:
@@ -85,30 +87,49 @@ def keep(store: Path, archive: Archive) -> Path:
     return path
 
 
-# How every gzip file starts.
+# How every gzip file starts, and where a tar file says it is one: in its
+# first member's header, which both the old and the POSIX form mark with
+# `ustar`.
 
 GZIP_MAGIC = b"\x1f\x8b"
+TAR_MAGIC = b"ustar"
+TAR_MAGIC_AT = 257
+HEAD = TAR_MAGIC_AT + len(TAR_MAGIC)
+
+
+def _is_archive(head: bytes) -> bool:
+    return head.startswith(GZIP_MAGIC) or head[TAR_MAGIC_AT:HEAD] == TAR_MAGIC
 
 
 def receive(store: Path, chunks: Iterable[bytes], sha256: str, limit: int) -> Path:
     """Keep an archive that arrives in pieces, and say where, or refuse it.
 
-    It is written to the store as it comes and never held whole in memory.
-    One longer than `limit` bytes, one that is not gzip, and one whose
-    digest is not the one its sender gave, are refused and leave nothing
-    behind. An archive the store already holds is not written twice.
+    It is a tar file, as `muructl source pack` writes one, or a gzipped tar
+    file. It is written to the store as it comes and never held whole in
+    memory. One longer than `limit` bytes, one that is neither form, and
+    one whose digest is not the one its sender gave, are refused and leave
+    nothing behind. An archive the store already holds is not written
+    twice.
     """
 
     store.mkdir(parents=True, exist_ok=True)
     digest, size = hashlib.sha256(), 0
+    head, looked = b"", False
     descriptor, name = tempfile.mkstemp(dir=store, suffix=".part")
     partial = Path(name)
 
     try:
         with os.fdopen(descriptor, "wb") as file:
             for chunk in chunks:
-                if size == 0 and not chunk.startswith(GZIP_MAGIC):
-                    raise ActionRefused("The source is not a gzipped tar archive.")
+                # What it is shows in its first bytes, which may come in
+                # more than one piece.
+
+                if not looked:
+                    head += chunk[: HEAD - len(head)]
+                    looked = len(head) == HEAD
+
+                    if looked and not _is_archive(head):
+                        raise ActionRefused(NOT_AN_ARCHIVE)
 
                 size += len(chunk)
 
@@ -120,6 +141,9 @@ def receive(store: Path, chunks: Iterable[bytes], sha256: str, limit: int) -> Pa
 
         if size == 0:
             raise ActionRefused("No source archive was sent.")
+
+        if not looked and not _is_archive(head):
+            raise ActionRefused(NOT_AN_ARCHIVE)
 
         if digest.hexdigest() != sha256:
             raise ActionRefused(

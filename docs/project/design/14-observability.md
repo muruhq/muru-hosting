@@ -189,7 +189,7 @@ viewer of their own.
 
 ## 14.7 Imports
 
-The hub's settings turn on Muru's import report, which records what each
+The hub's run table turns on Muru's import report, which records what each
 import cost as the hub loads. `muructl debug imports`, run from the
 checkout while `just hub` serves, prints it, with the modules each worker
 loaded on first use since the fork; the debug toolbar's Timing panel shows
@@ -203,6 +203,6 @@ then shows the deferrals in place, and which of them a worker went on to
 load.
 
 The report is wanted for development runs alone, since it adds to every
-load, and is in the application's settings only because the run table
-cannot carry it (muruhq/muru#1144). `lazy_imports` belongs to the
-application in every mode, since it changes how the hub loads.
+load, so it is set in `[tool.muru.run]` and a deployed hub has none.
+`lazy_imports` belongs to the application in every mode, since it changes
+how the hub loads.

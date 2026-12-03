@@ -84,7 +84,8 @@ work on the helper and the hub.
   hub. `just deploy OWNER/NAME PATH` builds the tool and runs its
   `deploy` for the directory, with a deploy token made on the hub's own
   machine that lasts minutes, so the development path is the one a
-  member uses and nobody has to be signed in. The tool's own flags
+  member uses and nobody has to be signed in. The pinned `muructl`
+  reads, checks and packs the directory. The tool's own flags
   follow: `--hold`, `--canary 10,50`, `--before-traffic COMMAND`.
   `manage.py deploy_site` deploys a directory with no hub running to
   call, through the same deploy job.
@@ -296,5 +297,6 @@ cli-install` puts it on the path under both its names.
   the one a member uses.
 
 So far its tests are unit tests of its own parts: the project's
-settings, the packing of a source, and what it writes. The tests against
-a real hub and against the API's description are not built (#66).
+settings, what it reads of `muructl`'s answers, and what it writes. The
+tests against a real hub and against the API's description are not built
+(#66).

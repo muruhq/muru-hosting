@@ -23,7 +23,7 @@ class Call:
     deploy_token: bool = False
     token: bool = True
     query: dict[str, str] = field(default_factory=dict)
-    body: str = ""
+    body: tuple[str, ...] = ()
     takes: dict[str, str] = field(default_factory=dict)
     answers: dict[int, str] = field(default_factory=dict)
 
@@ -73,7 +73,7 @@ CALLS = (
             "step_hold": "How long each step of a canary holds, in seconds",
             "min_requests": "The requests a step of a canary needs before it is judged",
         },
-        body="application/gzip",
+        body=("application/x-tar", "application/gzip"),
         answers={202: "The deploy, queued", 413: "The archive is larger than the hub takes"},
     ),
     Call("GET", f"{SITE}/deploys/{{deploy}}", "How far one deploy has got", deploy_token=True),
@@ -217,7 +217,9 @@ def _operation(call: Call) -> dict[str, Any]:
     if call.body:
         operation["requestBody"] = {
             "required": True,
-            "content": {call.body: {"schema": {"type": "string", "format": "binary"}}},
+            "content": {
+                kind: {"schema": {"type": "string", "format": "binary"}} for kind in call.body
+            },
         }
 
     if call.takes:

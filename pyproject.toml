@@ -30,7 +30,7 @@ dev = [
     "ruff>=0.9",
     "types-docutils>=0.21",
     # The Muru release the stubs, the MCP server and the skill come from.
-    "muructl==0.1.0a39",
+    "muructl==0.1.0a40",
     "pytest>=9.2.0",
     "pytest-django>=4.14.0",
     "django-stubs>=6.1.2",
@@ -69,12 +69,6 @@ handoff = "asgi"
 # no upload routes to raise it for one (muruhq/muru#1151; #58 here).
 max_body_size = "100MB"
 
-# The import report records what each import cost as the hub loads, for
-# `muructl debug imports`. It is wanted for development runs alone, and is
-# here for every mode only because the run table cannot carry it
-# (muruhq/muru#1144; #30 here). It adds to every load, a reload included.
-import_report = true
-
 # Deferred imports, through unwrapt: a module names the imports to defer in
 # its own `__lazy_modules__`, and a `[tool.unwrapt.lazy_modules]` table in
 # this file names them for code that is not the hub's. The import report
@@ -93,6 +87,10 @@ lazy_imports = true
 # each request's tree and queries, and off elsewhere unless a deployment
 # turns it on with a receiver for the traces (specification section 14.1).
 
+# The import report records what each import cost as the hub loads, for
+# `muructl debug imports`. It adds to every load, a reload included, so it
+# is on for development runs alone (specification section 14.7).
+
 [tool.muru.run]
 port = 9080
 https_port = 9443
@@ -101,6 +99,7 @@ toolbar = true
 data_dir = ".muru-hosting/hub"
 reload_include = ["**/*.html", "**/*.css"]
 tracing = { config = "tracing/wrapture.toml" }
+import_report = true
 
 # The jobs worker runs the hub's background tasks, deploys among them
 # (specification section 2.3). It is a service of the project, so it runs

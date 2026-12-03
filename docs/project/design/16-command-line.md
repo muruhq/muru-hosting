@@ -55,10 +55,10 @@ hosted site one more place the same project goes:
   Linux. It needs no Python of its own.
 
 - **Two names.** It is installed as `muru-hosting` and as
-  `muructl-hosting`. Once Muru runs external subcommands
-  (muruhq/muru#1145), `muructl hosting ...` runs it, and that is the form
-  the documentation uses. `muru-hosting ...` is the same command without
-  Muru.
+  `muructl-hosting`. Muru runs an executable of that name, found beside
+  `muructl` or on the path, as `muructl hosting ...`, and that is the
+  form the documentation uses. `muru-hosting ...` is the same command
+  run by itself.
 
 - **Its commands:**
 
@@ -121,11 +121,10 @@ strategy = "switch"
 
 - **The table is the tool's, not Muru's.** Muru refuses a key it does
   not know in `[tool.muru]`, so the tool's settings cannot go beneath
-  it. A project that keeps its Muru settings in `muru.toml` has no
-  `pyproject.toml` table to put them in, which muruhq/muru#1145 raises;
-  until it is settled, such a project keeps a `muru.hosting.toml` beside
-  it, named as Muru's own secondary files are (`muru.local.toml`,
-  `muru.deploy.toml`), with the same keys at its top level.
+  it. A project that keeps its Muru settings in `muru.toml` keeps a
+  `muru.hosting.toml` beside it, with the same keys at its top level.
+  Both are where Muru says an external command's settings go: a
+  `[tool.muru-NAME]` table, or a `muru.NAME.toml` file.
 
 ## 16.4 Signing in
 
@@ -161,7 +160,7 @@ sequenceDiagram
   Dev->>Tool: deploy
   Tool->>M: the project's settings, and check it loads
   Tool->>Hub: what would this deploy be? (the site's settings, its Muru)
-  Tool->>Tool: pack the source, with its digest and git state
+  Tool->>M: pack the source, with its digest and git state
   Tool->>Hub: upload the archive, start a deploy
   Hub->>Jobs: deploy job
   Tool->>Hub: follow the deploy
@@ -170,26 +169,30 @@ sequenceDiagram
   Tool-->>Dev: the release and the site's address, or the log's tail
 ```
 
-- **Checked before it is sent.** With a `muructl` on the machine, the
-  tool has it check that the application loads and reads the project's
-  settings from it, so a wrong entrypoint fails on the developer's
-  machine and not after an upload. It then says what the release will
+- **Checked before it is sent.** The tool has the developer's `muructl`
+  check that the application loads and reads the project's settings
+  from it, so a wrong entrypoint, or a command to run before traffic
+  that the project does not declare, fails on the developer's machine
+  and not after an upload. It then says what the release will
   be: the project's settings beside the site's, each with where it comes
   from, as `muructl deploy --dry-run` does. `--dry-run` stops there.
 
-- **Without a `muructl`,** the tool uploads what it is given and says
-  that nothing was checked.
+- **Without a `muructl`** there is no deploy: it is what reads, checks
+  and packs the project. The tool needs 0.1.0a40 or later, and a
+  workflow installs it as it installs the tool.
 
 - **The same Muru on both sides.** Muru is in alpha, so the tool
   compares the local `muructl` with the Muru the site runs and warns
   when they differ.
 
-- **The source is packed as Muru would have it:** the project's files,
-  without virtual environments, caches, `.git`, `muru.local.toml` and
-  what git ignores. The archive is reproducible, so its digest names the
-  source and a repeated upload is recognised. Muru is asked to do the
-  packing itself (muruhq/muru#1147); until it does, the tool packs by
-  these rules.
+- **The source is packed by Muru,** with `muructl source pack`: the
+  project's files, without virtual environments, caches, `.git`,
+  `muru.local.toml` and what git ignores, with what the project's
+  `[tool.muru.pack]` table adds and takes away. The archive is a plain
+  tar file and reproducible, so its digest names the source, is the one
+  `muructl source pack` gives for the same files on any machine, and a
+  repeated upload is recognised. It is uploaded as it is, uncompressed
+  (#68).
 
 - **Where the code came from** goes with it as the release's metadata:
   the commit, the branch, whether the tree had uncommitted changes, and
@@ -233,13 +236,15 @@ Where a site's secrets are kept is an open question (section 13).
 - **The tool may run `muructl`; the hub may not.** The hub controls
   sites through `muru.admin.v1` alone (section 1.3). The tool runs on a
   developer's machine beside their own `muructl`, and uses its
-  documented `--json` answers to read and check the project. It changes
-  nothing through it.
+  documented `--json` answers to read, check and pack the project. It
+  changes nothing through it. Run as `muructl hosting` it uses the
+  `muructl` that ran it, which Muru names in `MURUCTL`; otherwise the one
+  in the project's `.venv`, then the one on the path.
 
-- **What it needs of Muru** is in section 11: external subcommands
+- **What it takes from Muru** is in section 11: external commands
   (muruhq/muru#1145), a project's settings and a check's findings as
   JSON (muruhq/muru#1146), and the packing of a source archive
-  (muruhq/muru#1147).
+  (muruhq/muru#1147), all in 0.1.0a40.
 
 - **A hosted site is not a Muru instance.** `muructl logs --instance`
   never reaches one: that would have `muructl` route its own commands to
@@ -254,7 +259,8 @@ Where a site's secrets are kept is an open question (section 13).
 ## 16.8 What is built so far
 
 The tool in `cli/`, as one binary, `muru-hosting`, which `just
-cli-install` also links as `muructl-hosting`.
+cli-install` also links as `muructl-hosting`, so that `muructl hosting`
+runs it. Run that way, its help and its errors name `muructl hosting`.
 
 | Command | Does |
 | --- | --- |
@@ -285,17 +291,19 @@ cli-install` also links as `muructl-hosting`.
   5 for a canary that was aborted and 6 for a hub or a site that did not
   answer.
 
-- **A deploy's check** runs the developer's `muructl check` on the
-  project, found in the project's `.venv` or on the path, and stops when
-  it fails. The Muru the site runs is compared with that `muructl` and a
-  difference is a warning. With no `muructl` the tool says nothing was
-  checked.
+- **A deploy's check** reads the project with `muructl project show`,
+  refuses a command to run before traffic that the project does not
+  declare, and runs `muructl check`, saying each problem it finds and
+  stopping when it fails. The Muru the site runs is compared with that
+  `muructl` and a difference is a warning. With no `muructl`, or one
+  older than 0.1.0a40, the deploy stops and says so. The project is
+  named to `muructl` by its whole path (muruhq/muru#1156; #67).
 
-- **A deploy's source** is packed by the tool's own rules (`pack.rs`;
-  #65): the files git does not ignore, without `.git`, `.venv`, caches,
-  `.muru` and `muru.local.toml`, with no times or owners. Where it came
-  from is read from git, for a project that is a directory within a
-  checkout as well: only changes beneath it make it dirty.
+- **A deploy's source** is the tar file `muructl source pack` writes,
+  sent from its file as it is. Where it came from is what that command
+  says of the git checkout: the commit, the ref, sent as the branch's
+  name where it is a branch, and whether the checkout has uncommitted
+  changes, anywhere in it.
 
 - **A deploy is followed** by the hub's stream, or by asking where the
   hub cannot stream. One that moves traffic as a canary is then followed
@@ -307,5 +315,5 @@ cli-install` also links as `muructl-hosting`.
   site's, which the hub does not give (#62).
 
 Not built: `preview`, `env` and `secret` (#62), the tail of a failed
-release's log after a deploy fails, release builds for download, and
-running under `muructl hosting` itself, which waits on muruhq/muru#1145.
+release's log after a deploy fails, release builds for download,
+compressing an upload (#68) and shell completion (#69).

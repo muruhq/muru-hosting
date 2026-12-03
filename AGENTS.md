@@ -49,7 +49,7 @@ for a proof of concept that uses Muru rather than being it.
   to go around it. The command line tool (section 16 of the
   specification) is the one exception, since it runs on a developer's
   machine beside their own `muructl`: it may run that `muructl` and read
-  its `--json` answers to check and describe a project, and changes
+  its `--json` answers to read, check and pack a project, and changes
   nothing through it.
 
 - The admin API's Python stubs are generated from the `.proto` files of

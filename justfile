@@ -61,7 +61,7 @@ site-down site:
     -{{dev}} uv run python manage.py forget_site {{site}}
     uv run python scripts/local-site.py down {{site}}
 
-# Deploy a directory to a site with the command line tool, through the running hub's API, as OWNER/NAME PATH and then the tool's own flags (--hold, --canary 10,50, --before-traffic COMMAND). It deploys with a deploy token made here that lasts minutes, so nobody has to be signed in.
+# Deploy a directory to a site with the command line tool, through the running hub's API, as OWNER/NAME PATH and then the tool's own flags (--hold, --canary 10,50, --before-traffic COMMAND). It deploys with a deploy token made here that lasts minutes, so nobody has to be signed in, and has the pinned muructl read, check and pack the directory.
 deploy site path *args:
     #!/usr/bin/env sh
     set -eu
@@ -69,7 +69,7 @@ deploy site path *args:
     shift 2
     cargo build --quiet --manifest-path cli/Cargo.toml
     token=$({{dev}} uv run python manage.py deploy_token "$site" --name "just deploy")
-    MURU_HOSTING_TOKEN="$token" cli/target/debug/muru-hosting \
+    MURU_HOSTING_TOKEN="$token" MURUCTL="$PWD/.venv/bin/muructl" cli/target/debug/muru-hosting \
         --hub "${HUB_URL:-http://127.0.0.1:9080}" --site "$site" -C "$path" deploy "$@"
 
 # Run the command line tool as built from cli/, as in `just cli whoami`

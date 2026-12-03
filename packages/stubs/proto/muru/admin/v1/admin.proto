@@ -1,4 +1,4 @@
-// muructl-version: "0.1.0-alpha.39"
+// muructl-version: "0.1.0-alpha.40"
 // content-hash: "sha256:7b8c33bf5b0f8d0907c5b27deca73eb86c0704ff1a0ac81145251ef85e599462"
 // Written by `muructl proto export`; `muructl proto status` checks it.
 // The admin API of Muru: what muructl, the dashboard and other clients

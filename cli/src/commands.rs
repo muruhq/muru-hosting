@@ -2,7 +2,6 @@
 
 use std::env;
 use std::io::{self, BufRead, IsTerminal};
-use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -13,7 +12,7 @@ use serde_json::{Value, json};
 use crate::api::{self, Api, Refusal};
 use crate::config::{self, Given, Project, Resolved};
 use crate::credentials;
-use crate::pack;
+use crate::muru::{self, Muructl};
 use crate::{DeclaredCommand, DeployArgs, Global, RolloutCommand, exit};
 
 /// What every command starts from: the project, and what it acts on.
@@ -35,7 +34,9 @@ impl Context {
             bail!("{} is not a directory", dir.display());
         }
 
-        // The whole path, since the project is named to other programs.
+        // The whole path, since the project is named to muructl, whose
+        // check loses a relative one (muruhq/muru#1156; #67 in this
+        // repository).
 
         let dir = dir
             .canonicalize()
@@ -419,41 +420,6 @@ pub fn link(context: &Context, site: &str) -> Result<u8> {
     Ok(0)
 }
 
-/// Find the developer's own muructl: on the path, or in the project's environment.
-fn muructl(dir: &Path) -> Option<PathBuf> {
-    let in_project = dir.join(".venv").join("bin").join("muructl");
-
-    if in_project.is_file() {
-        return Some(in_project);
-    }
-
-    let found = Command::new("muructl")
-        .arg("--version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success());
-
-    found.then(|| PathBuf::from("muructl"))
-}
-
-/// Write a Muru version so that two spellings of one release compare equal.
-fn muru_version(written: &str) -> String {
-    written
-        .trim()
-        .trim_start_matches("muructl")
-        .trim()
-        .replace("-alpha.", "a")
-        .replace("-beta.", "b")
-        .replace("-rc.", "rc")
-}
-
-fn local_muru(muructl: &Path) -> Option<String> {
-    let output = Command::new(muructl).arg("--version").output().ok()?;
-
-    Some(muru_version(&String::from_utf8_lossy(&output.stdout)))
-}
-
 /// How a deploy's traffic moves and what runs first: the flags, over the project's settings.
 struct Policy {
     strategy: String,
@@ -504,28 +470,50 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
 
     context.announce();
 
+    // The developer's own muructl reads the project, checks it and packs
+    // it, so what is sent is what Muru would make of the project.
+
+    let muructl = Muructl::find(dir).ok_or_else(|| {
+        anyhow!(
+            "no muructl was found, and a deploy has it read, check and pack the project: install \
+             muructl in the project's environment or put it on the path"
+        )
+    })?;
+    let project = muructl.project(dir)?;
+
+    eprintln!(
+        "project: {} ({}), read by {}",
+        text(&project, "app"),
+        text(&project, "file"),
+        muructl.says()
+    );
+
+    // A command to run before traffic is one the project declares, which
+    // is known here, before anything is sent.
+
+    for name in &policy.before_traffic {
+        if project["settings"]["commands"].get(name).is_none() {
+            bail!("the project declares no command named {name:?} to run before traffic");
+        }
+    }
+
     // Checked before it is sent: a wrong entrypoint fails here, not after
     // an upload.
 
-    let local = muructl(dir);
+    if arguments.no_check {
+        eprintln!("check: skipped, as asked");
+    } else {
+        let check = muructl.check(dir)?;
 
-    match (&local, arguments.no_check) {
-        (_, true) => eprintln!("check: skipped, as asked"),
-        (None, false) => eprintln!("check: no muructl here, so nothing was checked before the upload"),
-        (Some(muructl), false) => {
-            eprintln!("check: {} check", muructl.display());
-
-            let passed = Command::new(muructl)
-                .arg("check")
-                .arg(dir)
-                .status()
-                .with_context(|| format!("running {}", muructl.display()))?
-                .success();
-
-            if !passed {
-                bail!("muructl check found the application would not start; --no-check uploads it anyway");
-            }
+        for problem in &check.problems {
+            eprintln!("check: {problem}");
         }
+
+        if !check.ok {
+            bail!("muructl check found the application would not start; --no-check uploads it anyway");
+        }
+
+        eprintln!("check: {} loads, on Python {}", check.entrypoint, check.python);
     }
 
     // The same Muru on both sides, while Muru promises nothing between
@@ -545,40 +533,50 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
         }
         Err(error) => return Err(error),
     };
-    let theirs = muru_version(text(&site["live"], "muru_version"));
+    let theirs = muru::version_of(text(&site["live"], "muru_version"));
+    let ours = muructl.version().unwrap_or_default();
 
-    if let Some(ours) = local.as_deref().and_then(local_muru)
-        && !theirs.is_empty()
-        && ours != theirs
-    {
+    if !theirs.is_empty() && ours != theirs {
         eprintln!("warning: the site runs Muru {theirs} and the muructl here is {ours}");
     }
 
-    let archive = pack::pack(dir)?;
-    let git = pack::git_state(dir);
+    // The archive is muructl's, written to a file that goes when this
+    // returns, and is sent as it is: its digest is the one `muructl source
+    // pack` gives for the same files anywhere.
+
+    let scratch = tempfile::tempdir().context("making a directory for the archive")?;
+    let archive = scratch.path().join("source.tar");
+    let packed = muructl.pack(dir, &archive)?;
+
+    // The hub knows a branch by its short name, and any other ref whole.
+
+    let at = packed
+        .branch()
+        .map(str::to_string)
+        .or_else(|| packed.git_ref.clone());
     let description = arguments
         .description
         .clone()
-        .unwrap_or_else(|| match &git.branch {
+        .unwrap_or_else(|| match packed.branch() {
             Some(branch) => format!("From {branch} on {}", hostname()),
             None => format!("From {}", hostname()),
         });
 
     let mut asked: Vec<(&str, String)> = vec![
-        ("sha256", archive.sha256.clone()),
+        ("sha256", packed.sha256.clone()),
         ("description", description.clone()),
         ("strategy", policy.strategy.clone()),
     ];
 
-    if let Some(commit) = &git.commit {
+    if let Some(commit) = &packed.commit {
         asked.push(("commit", commit.clone()));
     }
 
-    if let Some(branch) = &git.branch {
-        asked.push(("ref", branch.clone()));
+    if let Some(at) = &at {
+        asked.push(("ref", at.clone()));
     }
 
-    if let Some(dirty) = git.dirty {
+    if let Some(dirty) = packed.dirty {
         asked.push(("dirty", dirty.to_string()));
     }
 
@@ -598,7 +596,7 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
         asked.push(("before_traffic", name.clone()));
     }
 
-    let commit = match (&git.commit, git.dirty) {
+    let commit = match (&packed.commit, packed.dirty) {
         (Some(commit), Some(true)) => format!("{} with uncommitted changes", &commit[..commit.len().min(12)]),
         (Some(commit), _) => commit[..commit.len().min(12)].to_string(),
         (None, _) => "no commit".to_string(),
@@ -606,9 +604,9 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
 
     eprintln!(
         "source: {} files, {} bytes, sha256 {}, {commit}",
-        archive.files,
-        archive.data.len(),
-        &archive.sha256[..12]
+        packed.files,
+        packed.size,
+        &packed.sha256[..12]
     );
 
     let before = if policy.before_traffic.is_empty() {
@@ -623,16 +621,17 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
         let would = json!({
             "hub": api.hub(),
             "site": context.site()?,
-            "files": archive.files,
-            "bytes": archive.data.len(),
-            "sha256": archive.sha256,
-            "commit": git.commit,
-            "ref": git.branch,
-            "dirty": git.dirty,
+            "files": packed.files,
+            "bytes": packed.size,
+            "sha256": packed.sha256,
+            "commit": packed.commit,
+            "ref": at,
+            "dirty": packed.dirty,
             "description": description,
             "strategy": policy.strategy,
             "before_traffic": policy.before_traffic,
             "site_muru": theirs,
+            "muru": ours,
         });
 
         if !context.print_json(&would) {
@@ -642,10 +641,7 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
         return Ok(0);
     }
 
-    let mut made = api.upload(
-        &format!("{site_path}/deploys?{}", api::query(&asked)),
-        &archive.data,
-    )?;
+    let mut made = api.upload(&format!("{site_path}/deploys?{}", api::query(&asked)), &archive)?;
 
     eprintln!("deploy {} is queued", made["id"]);
 
@@ -1191,11 +1187,5 @@ mod tests {
         assert_eq!(when(&json!("1796271559744")), "2026-12-03 04:19:19");
         assert_eq!(when(&json!(951782400000_i64)), "2000-02-29 00:00:00");
         assert_eq!(when(&Value::Null), "");
-    }
-
-    #[test]
-    fn two_spellings_of_one_muru_release_compare_equal() {
-        assert_eq!(muru_version("muructl 0.1.0-alpha.39\n"), "0.1.0a39");
-        assert_eq!(muru_version("0.1.0a39"), "0.1.0a39");
     }
 }

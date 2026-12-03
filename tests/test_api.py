@@ -3,7 +3,9 @@
 import asyncio
 import gzip
 import hashlib
+import io
 import json
+import tarfile
 from collections.abc import MutableMapping
 from pathlib import Path
 from typing import Any
@@ -19,9 +21,10 @@ from wrapture import Tape
 
 from hub.accounts.models import User
 from hub.api import description, stream
-from hub.hosting import services, tokens
+from hub.hosting import archives, services, tokens
 from hub.hosting.helper import HelperClient
 from hub.hosting.models import AuditEntry, Deploy, Site
+from hub.refusals import ActionRefused
 from tests.test_live import Bridge
 
 Rule = AuditEntry.Rule
@@ -165,7 +168,7 @@ def test_an_uploaded_archive_is_kept_deployed_and_recorded(
     assert answer["url"] == f"http://testserver/api/v1/sites/alice/blog/deploys/{deploy.pk}"
     assert answer["stream"] == answer["url"] + "/stream"
     assert (answer["state"], answer["finished"]) == ("queued", False)
-    assert (settings.DATA_DIR / "archives" / f"{SHA256}.tar.gz").read_bytes() == ARCHIVE
+    assert (settings.DATA_DIR / "archives" / f"{SHA256}.source").read_bytes() == ARCHIVE
 
     assert (deploy.state, deploy.release, deploy.hold) == (Deploy.State.HELD, "r2", True)
     assert deploy.source_name == f"upload-{SHA256[:12]}"
@@ -204,6 +207,33 @@ def test_an_archive_that_is_not_what_was_described_is_refused_and_not_kept(
     assert upload(client, token, body=b"").status_code == 400
     assert list((tmp_path / "archives").iterdir()) == []
     assert site.deploys.count() == 1
+
+
+def test_a_tar_archive_is_taken_gzipped_or_not_however_it_arrives(tmp_path: Path) -> None:
+    buffer = io.BytesIO()
+
+    with tarfile.open(fileobj=buffer, mode="w") as tar:
+        member = tarfile.TarInfo("app.py")
+        member.size = 5
+        tar.addfile(member, io.BytesIO(b"app=1"))
+
+    plain = buffer.getvalue()
+    sha256 = hashlib.sha256(plain).hexdigest()
+
+    # As `muructl source pack` writes one, arriving a few bytes at a time.
+
+    pieces = [plain[at : at + 100] for at in range(0, len(plain), 100)]
+    kept = archives.receive(tmp_path, pieces, sha256, 1 << 20)
+
+    assert kept.read_bytes() == plain
+    assert archives.receive(tmp_path, [ARCHIVE[:1], ARCHIVE[1:]], SHA256, 1 << 20).is_file()
+
+    # Text as long as a tar file's first header is still not one.
+
+    text = b"x" * 2000
+
+    with pytest.raises(ActionRefused, match="not a tar archive"):
+        archives.receive(tmp_path, [text], hashlib.sha256(text).hexdigest(), 1 << 20)
 
 
 def test_an_archive_larger_than_the_hub_takes_is_refused(

@@ -11,7 +11,7 @@ maintained.
 This section is the list of what the design takes from Muru, and of what
 Muru lacks. It is kept current: a gap found in the work is added here and
 filed in Muru's tracker in the same change, and an entry is updated when
-Muru closes it. The pinned Muru release is 0.1.0a39.
+Muru closes it. The pinned Muru release is 0.1.0a40.
 
 ## 11.1 Muru issues the design builds on
 
@@ -20,6 +20,9 @@ Muru closes it. The pinned Muru release is 0.1.0a39.
 | [muruhq/muru#871](https://github.com/muruhq/muru/issues/871) | a rolling restart as one admin API call, `RestartRelease` (in 0.1.0a37) | restarting a site's workers (section 8.4) |
 | [muruhq/muru#866](https://github.com/muruhq/muru/issues/866) | release metadata kept with each release (in 0.1.0a36) | where a release's code came from (section 8.3) |
 | [muruhq/muru#858](https://github.com/muruhq/muru/issues/858) | `muructl proto export`, the admin API's `.proto` files of the installed release (in 0.1.0a36) | the stubs (section 4.1) |
+| [muruhq/muru#1145](https://github.com/muruhq/muru/issues/1145) | external commands: `muructl NAME` runs `muructl-NAME`, told which `muructl` ran it, and a place for such a command's settings (in 0.1.0a40) | the command line tool as `muructl hosting` (section 16.2) |
+| [muruhq/muru#1146](https://github.com/muruhq/muru/issues/1146) | `muructl project show --json` and `muructl check --json`, with no daemon (in 0.1.0a40) | the tool reading and checking a project before an upload (section 16.5) |
+| [muruhq/muru#1147](https://github.com/muruhq/muru/issues/1147) | `muructl source pack`: a project's source as a reproducible tar file, with its digest and git state (in 0.1.0a40) | the archive the tool uploads (section 16.5) |
 | [muruhq/muru#146](https://github.com/muruhq/muru/issues/146) | the admin API over TCP with tokens and roles | stage 1: replaces the helper's proxy |
 | [muruhq/muru#148](https://github.com/muruhq/muru/issues/148) | the controller split from where the processes run | stage 1: the supervisor in the site's container |
 | [muruhq/muru#187](https://github.com/muruhq/muru/issues/187) | an admin API client and access model for applications | the shared access model, and a published client in place of this repository's stubs |
@@ -43,7 +46,7 @@ the code works around also has an issue in this repository with the
 `workaround` label, which says where the workaround is and what to change
 once Muru closes the gap.
 
-Items 2, 3, 7 to 11, 14 and 15 are closed, and say what replaced them;
+Items 2, 3, 7 to 11 and 14 to 18 are closed, and say what replaced them;
 their numbers are kept, since issues here name them.
 
 1. **Deploying from an uploaded archive through the admin API.** `Deploy`
@@ -87,10 +90,9 @@ their numbers are kept, since issues here name them.
    ([muruhq/muru#859](https://github.com/muruhq/muru/issues/859)).
 
 9. **The run table does not take `tracing` or `import_report`.**
-   `tracing` is closed: the hub's run table turns it on (section 14.1,
-   [muruhq/muru#860](https://github.com/muruhq/muru/issues/860)). The run
-   table still refuses `import_report`, which the hub turns on for every
-   mode (section 14.7,
+   Closed: the hub's run table turns on both, `tracing` (section 14.1,
+   [muruhq/muru#860](https://github.com/muruhq/muru/issues/860)) and
+   `import_report` (section 14.7,
    [muruhq/muru#1144](https://github.com/muruhq/muru/issues/1144)).
 
 10. **A deploy takes the previous release's static entries when its source
@@ -123,25 +125,21 @@ their numbers are kept, since issues here name them.
     `RestartRelease` (section 8.4,
     [muruhq/muru#871](https://github.com/muruhq/muru/issues/871)).
 
-16. **`muructl` runs no external subcommands,** so a tool built on Muru
-    cannot be a `muructl` command, and a project's settings have no
-    place for such a tool's own table
-    ([muruhq/muru#1145](https://github.com/muruhq/muru/issues/1145)).
-    The hub's command line tool is to be `muructl hosting` (section
-    16.2), and keeps its settings in `[tool.muru-hosting]` (section
-    16.3).
+16. **`muructl` runs no external subcommands.** Closed: `muructl
+    hosting` runs the tool, installed as `muructl-hosting` (section
+    16.2), and Muru names where such a command keeps a project's
+    settings, which is where the tool kept them (section 16.3,
+    [muruhq/muru#1145](https://github.com/muruhq/muru/issues/1145)).
 
 17. **A project's settings and `muructl check`'s findings are text
-    only** without a daemon
-    ([muruhq/muru#1146](https://github.com/muruhq/muru/issues/1146)).
-    The tool reads and checks a project with the local `muructl` before
-    it uploads (section 16.5).
+    only.** Closed: the tool reads `muructl project show --json` and
+    `muructl check --json` before it uploads (section 16.5,
+    [muruhq/muru#1146](https://github.com/muruhq/muru/issues/1146)).
 
 18. **Nothing says what a project's source archive holds, and nothing
-    makes one**
-    ([muruhq/muru#1147](https://github.com/muruhq/muru/issues/1147)),
-    the client's half of item 1. The tool packs by rules of its own
-    until `muructl` does (section 16.5; #65 here).
+    makes one.** Closed: the tool uploads what `muructl source pack`
+    writes, and packs nothing itself (section 16.5,
+    [muruhq/muru#1147](https://github.com/muruhq/muru/issues/1147)).
 
 19. **An application under `muructl serve` or `muructl run` cannot have
     the edge receive its uploads,** since upload routes exist only under
@@ -161,6 +159,11 @@ their numbers are kept, since issues here name them.
     platform's, so it needs ceilings a project's settings cannot pass
     ([muruhq/muru#1153](https://github.com/muruhq/muru/issues/1153);
     #59 here). Nothing bounds them until then.
+
+21. **`muructl check` given a relative project directory does not find
+    the project's own modules**
+    ([muruhq/muru#1156](https://github.com/muruhq/muru/issues/1156)).
+    The tool names a project to `muructl` by its whole path (#67 here).
 
 ## 11.3 Needed for stage 1
 

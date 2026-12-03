@@ -5,10 +5,12 @@
 //! status can say what kind of failure it was.
 
 use std::fmt;
+use std::fs::File;
 use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use serde_json::Value;
 
 /// What the hub said when it refused a call.
@@ -155,14 +157,19 @@ impl Api {
         })
     }
 
-    /// Send a source archive as a request's body.
-    pub fn upload(&self, path: &str, archive: &[u8]) -> Result<Value> {
+    /// Send a source archive, a tar file as muructl packed it, as a request's body.
+    ///
+    /// It is read from its file as it is sent and never held whole in memory.
+    pub fn upload(&self, path: &str, archive: &Path) -> Result<Value> {
+        let file = File::open(archive).with_context(|| format!("reading {}", archive.display()))?;
+        let size = file.metadata()?.len();
         let request = self
             .request("POST", path)
-            .set("Content-Type", "application/gzip")
+            .set("Content-Type", "application/x-tar")
+            .set("Content-Length", &size.to_string())
             .timeout(Duration::from_secs(1800));
 
-        self.answer(request.send_bytes(archive))
+        self.answer(request.send(file))
     }
 
     /// Follow a stream of Server-Sent Events, giving each to `each` until it says to stop.
