@@ -81,13 +81,11 @@ work on the helper and the hub.
 - **Nothing outside the checkout is needed to start:** the hub runs
   from a fresh checkout after `manage.py createsuperuser` (section 5.8),
   and a site is deployed with the command line tool against the local
-  hub. Until the tool exists, `just deploy OWNER/NAME PATH` stands in for
-  it (`scripts/deploy.py`): it makes a deploy token that lasts minutes,
-  archives the directory, uploads it to the running hub's API and
-  follows the deploy to its end, so the development path is the API's.
-  `--hold` leaves traffic where it is, `--canary 10,50` moves it step by
-  step, and `--before-traffic COMMAND` runs a declared command with the
-  release first.
+  hub. `just deploy OWNER/NAME PATH` builds the tool and runs its
+  `deploy` for the directory, with a deploy token made on the hub's own
+  machine that lasts minutes, so the development path is the one a
+  member uses and nobody has to be signed in. The tool's own flags
+  follow: `--hold`, `--canary 10,50`, `--before-traffic COMMAND`.
   `manage.py deploy_site` deploys a directory with no hub running to
   call, through the same deploy job.
 
@@ -280,8 +278,10 @@ from the internet for a while.
 ## 15.8 The command line tool
 
 The tool (section 16) is a Rust project in `cli/`, built and tested with
-Cargo, with rustfmt and clippy in `just lint` and a job of its own in
-CI.
+Cargo. `just cli-check` runs rustfmt, clippy and its tests, as a job of
+its own does in CI; they are apart from `just lint`, which needs no Rust.
+`just cli ARGS` runs the tool as built from the checkout, and `just
+cli-install` puts it on the path under both its names.
 
 - **Against a real hub.** Its tests run it against a hub under the test
   suite's own server, with a local site behind it where a deploy is
@@ -292,6 +292,9 @@ CI.
   are checked against it, so a change to one that breaks the other fails
   a test.
 
-- **`just deploy` uses it** once it can deploy, in place of the script
-  that stands in for it (section 15.2), so the development path is the
-  one a member uses.
+- **`just deploy` uses it** (section 15.2), so the development path is
+  the one a member uses.
+
+So far its tests are unit tests of its own parts: the project's
+settings, the packing of a source, and what it writes. The tests against
+a real hub and against the API's description are not built (#66).

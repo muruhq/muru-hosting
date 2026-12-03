@@ -1,0 +1,329 @@
+//! `muru-hosting`: deploy a project to a muru-hosting site and operate the site.
+//!
+//! A client of the hub's API and of nothing else (specification section
+//! 16). Installed also as `muructl-hosting`, so that `muructl hosting ...`
+//! runs it once Muru runs external subcommands. A proof of concept, as the
+//! hub is: nothing here is stable.
+
+mod api;
+mod commands;
+mod config;
+mod credentials;
+mod pack;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Args, Parser, Subcommand};
+
+/// What a command's exit status says (specification section 16.2).
+pub mod exit {
+    pub const FAILED: u8 = 1;
+    pub const REFUSED: u8 = 3;
+    pub const NOT_STARTED: u8 = 4;
+    pub const CANARY_ABORTED: u8 = 5;
+    pub const UNREACHABLE: u8 = 6;
+}
+
+#[derive(Parser)]
+#[command(
+    name = "muru-hosting",
+    version,
+    about = "Deploy a project to a muru-hosting site and operate the site",
+    long_about = "Deploy a project to a muru-hosting site and operate the site, from the \
+                  project's directory.\n\nThe hub and the site are the first given of a flag, an \
+                  environment variable and the project's [tool.muru-hosting] table. muru-hosting \
+                  is a proof of concept: nothing here is stable.",
+    after_help = "Exit status: 0 done, 1 failed, 2 wrong usage, 3 refused by the hub, 4 the \
+                  release did not start, 5 the canary was aborted, 6 the hub or the site did \
+                  not answer."
+)]
+struct Cli {
+    #[command(flatten)]
+    global: Global,
+
+    #[command(subcommand)]
+    command: Action,
+}
+
+#[derive(Args, Clone)]
+pub struct Global {
+    /// The hub's address, such as https://hosting.example.com
+    #[arg(long, global = true, env = "MURU_HOSTING_HUB", value_name = "URL")]
+    pub hub: Option<String>,
+
+    /// The site, as OWNER/NAME
+    #[arg(long, global = true, env = "MURU_HOSTING_SITE", value_name = "OWNER/NAME")]
+    pub site: Option<String>,
+
+    /// Another target the project names, in place of its default
+    #[arg(long, global = true, env = "MURU_HOSTING_TARGET", value_name = "NAME")]
+    pub target: Option<String>,
+
+    /// Answer in JSON, as the hub gave it
+    #[arg(long, global = true)]
+    pub json: bool,
+
+    /// The project's directory, in place of the current one
+    #[arg(long, short = 'C', global = true, value_name = "DIR")]
+    pub chdir: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Sign in to a hub, through its page in your browser
+    Login {
+        /// Read a token made on the hub's account page from standard input, and keep that
+        #[arg(long)]
+        with_token: bool,
+
+        /// Show the page's address without opening a browser
+        #[arg(long)]
+        no_browser: bool,
+    },
+
+    /// Forget the token kept for a hub
+    Logout,
+
+    /// Say who is signed in, and what their token reaches
+    Whoami,
+
+    /// List the sites you can see
+    Sites,
+
+    /// Name the site this project deploys to, in the project's settings
+    Link {
+        /// The site, as OWNER/NAME
+        site: String,
+    },
+
+    /// Upload the project and deploy it
+    Deploy(DeployArgs),
+
+    /// Show how the site stands
+    Status,
+
+    /// Open the site in a browser
+    Open {
+        /// Open the site's page on the hub in its place
+        #[arg(long)]
+        hub_page: bool,
+    },
+
+    /// The site's releases
+    Release {
+        #[command(subcommand)]
+        command: ReleaseCommand,
+    },
+
+    /// Move traffic back to the release that served before
+    Rollback,
+
+    /// Move traffic to a release
+    Promote {
+        /// The release, such as r7
+        release: String,
+    },
+
+    /// The site's rollout: show it, start a canary, or control one
+    Rollout {
+        #[command(subcommand)]
+        command: Option<RolloutCommand>,
+    },
+
+    /// Restart the serving release's workers, one at a time
+    Restart {
+        /// Stop a restart that is under way
+        #[arg(long)]
+        cancel: bool,
+    },
+
+    /// Turn the maintenance page on or off
+    Maintenance {
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
+
+    /// The commands the serving release declares
+    Command {
+        #[command(subcommand)]
+        command: DeclaredCommand,
+    },
+
+    /// Show the serving release's log
+    Logs {
+        /// How many of its last lines
+        #[arg(long, short = 'n', default_value_t = 100)]
+        lines: u32,
+
+        /// Keep showing lines as they are written
+        #[arg(long, short = 'f')]
+        follow: bool,
+    },
+
+    /// Show the site's events
+    Events {
+        /// How many of the most recent
+        #[arg(long, short = 'n', default_value_t = 30)]
+        last: u32,
+
+        /// Keep showing events as they are recorded
+        #[arg(long, short = 'f')]
+        follow: bool,
+    },
+}
+
+#[derive(Args)]
+pub struct DeployArgs {
+    /// What the deploy is, in a few words
+    #[arg(long, short = 'm', value_name = "TEXT")]
+    pub description: Option<String>,
+
+    /// Start the release and leave traffic where it is
+    #[arg(long, conflicts_with = "canary")]
+    pub hold: bool,
+
+    /// Move traffic step by step, as rising percentages such as 10,50
+    #[arg(long, value_name = "STEPS", num_args = 0..=1, default_missing_value = "")]
+    pub canary: Option<String>,
+
+    /// A declared command to run with the release before it takes traffic; may be given again
+    #[arg(long, value_name = "COMMAND")]
+    pub before_traffic: Vec<String>,
+
+    /// Say what would be deployed, and stop
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// Return once the deploy is queued
+    #[arg(long)]
+    pub no_wait: bool,
+
+    /// Upload without having the local muructl check that the application loads
+    #[arg(long)]
+    pub no_check: bool,
+}
+
+#[derive(Subcommand)]
+enum ReleaseCommand {
+    /// List the site's releases, newest first
+    List,
+}
+
+#[derive(Subcommand)]
+pub enum RolloutCommand {
+    /// Start a canary of a held release
+    Start {
+        /// The held release, such as r7
+        release: String,
+
+        /// Its steps, as rising percentages
+        #[arg(long, default_value = "10,50")]
+        steps: String,
+
+        /// How long each step holds, in seconds
+        #[arg(long, default_value_t = 60)]
+        step_hold: u64,
+
+        /// The requests a step needs before it is judged
+        #[arg(long, default_value_t = 20)]
+        min_requests: u64,
+    },
+
+    /// Hold the rollout at its step
+    Pause,
+
+    /// Let a paused rollout go on
+    Resume,
+
+    /// Give the candidate all the traffic now
+    Promote,
+
+    /// Take the candidate out of traffic
+    Abort,
+}
+
+#[derive(Subcommand)]
+pub enum DeclaredCommand {
+    /// List the commands, with what each takes
+    List,
+
+    /// Run one, and show what it writes
+    Run {
+        /// The command's name
+        name: String,
+
+        /// An input, as NAME=VALUE; may be given again
+        #[arg(value_name = "NAME=VALUE")]
+        inputs: Vec<String>,
+
+        /// Return once the run has started
+        #[arg(long)]
+        no_wait: bool,
+    },
+}
+
+fn run(cli: Cli) -> anyhow::Result<u8> {
+    let context = commands::Context::new(cli.global)?;
+
+    match cli.command {
+        Action::Login {
+            with_token,
+            no_browser,
+        } => commands::login(&context, with_token, no_browser),
+        Action::Logout => commands::logout(&context),
+        Action::Whoami => commands::whoami(&context),
+        Action::Sites => commands::sites(&context),
+        Action::Link { site } => commands::link(&context, &site),
+        Action::Deploy(arguments) => commands::deploy(&context, &arguments),
+        Action::Status => commands::status(&context),
+        Action::Open { hub_page } => commands::open(&context, hub_page),
+        Action::Release {
+            command: ReleaseCommand::List,
+        } => commands::releases(&context),
+        Action::Rollback => commands::act(&context, "/rollback", None),
+        Action::Promote { release } => commands::act(&context, &format!("/releases/{release}/promote"), None),
+        Action::Rollout { command } => commands::rollout(&context, command),
+        Action::Restart { cancel } => commands::act(
+            &context,
+            if cancel { "/restart/cancel" } else { "/restart" },
+            None,
+        ),
+        Action::Maintenance { state } => {
+            let on = serde_json::json!({"on": state == "on"});
+
+            commands::act(&context, "/maintenance", Some(&on))
+        }
+        Action::Command { command } => commands::declared(&context, command),
+        Action::Logs { lines, follow } => commands::logs(&context, lines, follow),
+        Action::Events { last, follow } => commands::events(&context, last, follow),
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+
+    match run(cli) {
+        Ok(status) => ExitCode::from(status),
+        Err(error) => {
+            eprintln!("error: {error:#}");
+
+            // What kind of failure it was is in the exit status, for a
+            // workflow to act on.
+
+            let status = if let Some(refusal) = error.downcast_ref::<api::Refusal>() {
+                if refusal.status == 502 {
+                    exit::UNREACHABLE
+                } else {
+                    exit::REFUSED
+                }
+            } else if error.downcast_ref::<api::Unreachable>().is_some() {
+                exit::UNREACHABLE
+            } else {
+                exit::FAILED
+            };
+
+            ExitCode::from(status)
+        }
+    }
+}

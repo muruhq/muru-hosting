@@ -21,7 +21,7 @@ from django.views.decorators.http import require_POST
 from hub.accounts import services
 from hub.accounts.entitlements import FIELDS, entitlements_of, overrides_of
 from hub.accounts.models import Group, User
-from hub.hosting import tokens
+from hub.hosting import devices, tokens
 from hub.hosting.models import AuditEntry, Site, Token
 
 
@@ -170,6 +170,57 @@ def account_token(request: HttpRequest) -> HttpResponse:
     # shown once and is kept nowhere to show again.
 
     return _own_account(request, TOKEN_FORM, {"token": token, "secret": secret})
+
+
+DEVICE_FORM = {"name": "", "days": "30", "sites": "", "read_only": False}
+
+
+def device(request: HttpRequest) -> HttpResponse:
+    """Answer a command line tool that asks to be signed in as the signed-in person.
+
+    The page is reached with the code the tool shows. It says what is
+    asking, and the person agrees, saying what the tool's token is to be,
+    or refuses.
+    """
+
+    person = _person(request)
+    code = devices.tidy_code(request.POST.get("code") or request.GET.get("code", ""))
+    grant = devices.waiting(code) if code else None
+    form: dict[str, Any] = DEVICE_FORM | {"name": grant.client if grant is not None else ""}
+    answered = ""
+
+    if request.method == "POST" and grant is not None:
+        form = {
+            "name": request.POST.get("name", ""),
+            "days": request.POST.get("days", ""),
+            "sites": request.POST.get("sites", ""),
+            "read_only": request.POST.get("read_only") == "1",
+        }
+
+        try:
+            if request.POST.get("answer") == "refuse":
+                devices.deny(code, person)
+                answered = "refused"
+            elif not str(form["days"]).strip().isdecimal():
+                raise services.ActionRefused("Give how many days the token lasts as a number.")
+            else:
+                devices.approve(
+                    code,
+                    person,
+                    str(form["name"]),
+                    int(str(form["days"])),
+                    bool(form["read_only"]),
+                    str(form["sites"]).split(),
+                )
+                answered = "approved"
+        except services.ActionRefused as refused:
+            messages.error(request, str(refused))
+
+    return render(
+        request,
+        "accounts/device.html",
+        {"code": code, "grant": grant, "form": form, "answered": answered},
+    )
 
 
 @require_POST

@@ -8,6 +8,8 @@ SITE = "sites/<str:owner>/<str:name>"
 
 urlpatterns = [
     path("", views.describe, name="api"),
+    path("device", views.device, name="api-device"),
+    path("device/token", views.device_token, name="api-device-token"),
     path("whoami", views.whoami, name="api-whoami"),
     path("sites", views.sites, name="api-sites"),
     path(SITE, views.site, name="api-site"),

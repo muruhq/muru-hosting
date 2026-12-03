@@ -319,6 +319,16 @@ Personal tokens and deploy tokens, checked on every call of the API
 - **A token cannot make or revoke tokens.** Those come from a signed-in
   person or the hub's own machine.
 
-Not built: signing in from the command line tool, a token's tool sets
-for MCP (section 10.3), publisher tokens (section 8.5), and a list of
-every token for an admin.
+- **Signing a tool in** is the device authorisation flow of RFC 8628
+  (`hub/hosting/devices.py`). The tool asks, with no token, and is given
+  a device code and a user code of eight letters. The person opens
+  `/device/`, signed in as for any page, sees what is asking and the
+  code it shows, and agrees, choosing the token's name, days, sites and
+  whether it only reads, or refuses. The tool asks again every two
+  seconds and, once the person has agreed, is given a personal token
+  made at that moment: the hub keeps only a digest of the device code
+  and never the token's secret. A request lasts ten minutes, gives one
+  token, and its answer is recorded in the audit log.
+
+Not built: a token's tool sets for MCP (section 10.3), publisher tokens
+(section 8.5), and a list of every token for an admin.

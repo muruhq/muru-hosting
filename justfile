@@ -61,9 +61,32 @@ site-down site:
     -{{dev}} uv run python manage.py forget_site {{site}}
     uv run python scripts/local-site.py down {{site}}
 
-# Deploy a directory to a site through the running hub's API and follow the deploy, as OWNER/NAME PATH, with --hold to start the release without traffic
+# Deploy a directory to a site with the command line tool, through the running hub's API, as OWNER/NAME PATH and then the tool's own flags (--hold, --canary 10,50, --before-traffic COMMAND). It deploys with a deploy token made here that lasts minutes, so nobody has to be signed in.
 deploy site path *args:
-    {{dev}} uv run python scripts/deploy.py "$@"
+    #!/usr/bin/env sh
+    set -eu
+    site="$1" path="$2"
+    shift 2
+    cargo build --quiet --manifest-path cli/Cargo.toml
+    token=$({{dev}} uv run python manage.py deploy_token "$site" --name "just deploy")
+    MURU_HOSTING_TOKEN="$token" cli/target/debug/muru-hosting \
+        --hub "${HUB_URL:-http://127.0.0.1:9080}" --site "$site" -C "$path" deploy "$@"
+
+# Run the command line tool as built from cli/, as in `just cli whoami`
+cli *args:
+    cargo run --quiet --manifest-path cli/Cargo.toml -- "$@"
+
+# Format check, clippy and tests for the command line tool
+cli-check:
+    cargo fmt --manifest-path cli/Cargo.toml --check
+    cargo clippy --manifest-path cli/Cargo.toml --all-targets -- -D warnings
+    cargo test --manifest-path cli/Cargo.toml
+
+# Build the command line tool and put it on the path as muru-hosting and as muructl-hosting, in ~/.local/bin unless a directory is given
+cli-install dir="$HOME/.local/bin":
+    cargo build --release --manifest-path cli/Cargo.toml
+    install -m 755 cli/target/release/muru-hosting "{{dir}}/muru-hosting"
+    ln -sf muru-hosting "{{dir}}/muructl-hosting"
 
 # Receive the hub's traces at localhost:4318 and show them at http://localhost:8000/
 viewer:

@@ -132,6 +132,20 @@ for a proof of concept that uses Muru rather than being it.
   the function's signature for mypy until GrahamDumpleton/wrapture#6 is
   fixed.
 
+## Rust code
+
+- The command line tool in `cli/` is the repository's only Rust. Format
+  it with rustfmt and keep clippy quiet with warnings as errors; `just
+  cli-check` runs both and its tests, and is run before reporting any
+  change beneath `cli/`. `just lint` does not cover it.
+
+- Every public item and every module has a doc comment saying what it
+  does, as a Python docstring would.
+
+- The tool is a client of the hub's API and of nothing else. What it
+  needs of the hub is added to the API, and to the description the hub
+  serves of it, in the same change.
+
 ## Tests
 
 - Tests are pytest, and run against SQLite unless a test is marked as
@@ -288,7 +302,10 @@ the pre-commit hook, and inserts the missing blank lines with `--fix`.
 | `just site-up OWNER/NAME` | Start a site on this machine (its own Muru daemon and the site helper) and register it with the hub, which deploys the hello site to it once `just worker` runs |
 | `just site-down OWNER/NAME` | Forget a site on this machine, stop its daemon and helper and remove its directories |
 | `just site-start OWNER/NAME` | Start the daemon and helper of a site already registered, as after this machine restarts |
-| `just deploy OWNER/NAME PATH` | Deploy a directory to a site through the running hub's API and follow the deploy; `--hold` starts the release without traffic, `--canary 10,50` moves traffic step by step, and `--before-traffic COMMAND` runs a declared command with the release first |
+| `just deploy OWNER/NAME PATH` | Deploy a directory to a site with the command line tool, through the running hub's API, with a deploy token made for it; the tool's flags follow, such as `--hold`, `--canary 10,50` and `--before-traffic COMMAND` |
+| `just cli ARGS` | Run the command line tool as built from `cli/`, as in `just cli whoami` |
+| `just cli-check` | rustfmt, clippy and the tests of the command line tool |
+| `just cli-install` | Build the command line tool and put it on the path as `muru-hosting` and `muructl-hosting` |
 | `just viewer` | Run otel-desktop-viewer, which receives the hub's traces at localhost:4318 and shows them at http://localhost:8000/ |
 | `just stubs` | Regenerate the gRPC stubs from the `admin.proto` the pinned `muructl` writes out (`muructl proto export`) |
 | `just docs` | Build the documentation from nothing, with warnings as errors |
@@ -310,6 +327,7 @@ about this project belong in this file, not in that skill.
 | --- | --- |
 | `hub/` | The hub's Django project: `accounts/` for accounts, groups and entitlements, `hosting/` for sites, who is on them, tokens and the audit log, `api/` for the API, with `manage.py` and its `[tool.muru]` settings at the root |
 | `helper/` | The site helper, a gRPC service Muru serves beside each site's daemon: the allowlisted proxy of `muru.admin.v1` and the Sources service |
+| `cli/` | The command line tool, a Rust project: a client of the hub's API, installed as `muru-hosting` and `muructl-hosting` |
 | `hello/` | The hello site, the project every new site is given as its first release |
 | `examples/` | A Flask and a FastAPI project to deploy to a site while working on the hub, each a project of its own |
 | `packages/stubs/` | The gRPC stubs the hub and the helper share: `admin.proto` of the pinned Muru release, the helper's own `.proto`, and the code `just stubs` generates from them |
@@ -317,5 +335,5 @@ about this project belong in this file, not in that skill.
 | `tests/` | The tests of the hub and the helper, some against a real daemon |
 | `tracing/` | wrapture's configuration for the hub, used when tracing is on |
 | `docs/` | Sphinx documentation: the design specification and ADRs under `docs/project/`, user documentation beside them |
-| `scripts/` | The repository's checks, and the scripts behind `just site-up` and `just deploy` |
+| `scripts/` | The repository's checks, and the script behind `just site-up` |
 | `scratch/` | Temporary working files, ignored by git |

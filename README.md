@@ -73,8 +73,9 @@ full.
 
 Work in progress. Sites run on a developer's machine, each a Muru daemon
 of its own, with the control plane deploying to them and showing their
-releases, rollouts, logs and events. The command line tool, the API it
-uses and sites in Kubernetes are not built. The design specification is
+releases, rollouts, logs and events, through its pages, its API and a
+command line tool that deploys a project from its own directory. Sites
+in Kubernetes are not built. The design specification is
 the current intended design and changes as the work shows what Muru
 needs, and the issues say what is done and what is next.
 

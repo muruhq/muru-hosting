@@ -24,7 +24,7 @@ from google.protobuf.json_format import MessageToDict
 
 from hub.accounts.models import User
 from hub.api import description, stream
-from hub.hosting import callers, live, services, tokens
+from hub.hosting import callers, devices, live, services, tokens
 from hub.hosting.models import AuditEntry, Deploy, Site, Token
 
 View = Callable[..., HttpResponse]
@@ -200,6 +200,86 @@ def describe(request: HttpRequest) -> HttpResponse:
     """Describe the API, to anyone: its calls, what each takes and what a refusal looks like."""
 
     return JsonResponse(description.document(settings.HUB_URL))
+
+
+def _open(view: View) -> View:
+    """Make a view one of the API's that takes no token: the calls that sign a tool in."""
+
+    @csrf_exempt
+    @login_not_required
+    @wraps(view)
+    def wrapped(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        if request.method != "POST":
+            response = refusal(405, "method-not-allowed", "Use POST.")
+            response["Allow"] = "POST"
+
+            return response
+
+        try:
+            return view(request, *args, **kwargs)
+        except services.ActionRefused as refused:
+            return refusal(400, "refused", str(refused))
+
+    return wrapped
+
+
+@_open
+def device(request: HttpRequest) -> HttpResponse:
+    """Take a tool's request to be signed in, and say where a person answers it.
+
+    The tool shows the user code, sends the person to the page and asks
+    `device/token` with the device code until it has an answer.
+    """
+
+    grant, device_code = devices.start(str(_given(request).get("client", "")))
+    page = _url(request, "device")
+
+    return JsonResponse(
+        {
+            "device_code": device_code,
+            "user_code": grant.user_code,
+            "verification_uri": page,
+            "verification_uri_complete": f"{page}?code={grant.user_code}",
+            "expires_in": int(devices.LIFE.total_seconds()),
+            "interval": devices.INTERVAL,
+        }
+    )
+
+
+# What a tool is told while it has no token yet, in the words of RFC 8628.
+
+WAITING = {
+    "pending": ("authorization_pending", "Nobody has answered yet. Ask again."),
+    "denied": ("access_denied", "The sign-in was refused."),
+    "expired": ("expired_token", "The sign-in ran out, or was already used. Start again."),
+}
+
+
+@_open
+def device_token(request: HttpRequest) -> HttpResponse:
+    """Give a tool its token once a person has agreed, and until then say why not."""
+
+    try:
+        claim = devices.claim(str(_given(request).get("device_code", "")))
+    except services.NotPermitted:
+        claim = devices.Claim("denied")
+
+    if claim.token is None:
+        code, says = WAITING[claim.state]
+
+        return refusal(400, code, says)
+
+    person = claim.token.user
+    assert person is not None
+
+    return JsonResponse(
+        {
+            "token": claim.secret,
+            "account": person.username,
+            "name": claim.token.name,
+            "expires": claim.token.expires_at.isoformat() if claim.token.expires_at else None,
+        }
+    )
 
 
 @endpoint("GET", deploy_token=True)

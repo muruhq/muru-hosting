@@ -250,3 +250,62 @@ Where a site's secrets are kept is an open question (section 13).
   ships and watches with the hub's (section 10), or with this tool's
   `--json`. Whether one skill should teach both is an open question
   (section 13).
+
+## 16.8 What is built so far
+
+The tool in `cli/`, as one binary, `muru-hosting`, which `just
+cli-install` also links as `muructl-hosting`.
+
+| Command | Does |
+| --- | --- |
+| `login`, `logout`, `whoami` | sign in through the hub's page (section 5.9.1), or with `--with-token` keep a token read from standard input; forget it; say who is signed in |
+| `sites`, `link OWNER/NAME` | the sites the person sees; write the site, and the hub where the project names none, into the project's settings |
+| `deploy` | check, pack, upload and follow, with `--hold`, `--canary [STEPS]`, `--before-traffic COMMAND`, `--dry-run`, `--no-wait`, `--no-check` and `-m` |
+| `status`, `open` | the site's state; its address, or with `--hub-page` its page on the hub, in a browser |
+| `release list`, `rollback`, `promote RELEASE` | releases and where traffic goes |
+| `rollout`, `rollout start RELEASE`, `rollout pause`, `resume`, `promote`, `abort` | the site's rollout and its control |
+| `restart`, `restart --cancel`, `maintenance on`, `maintenance off` | the workers and the maintenance page |
+| `command list`, `command run NAME [INPUT=VALUE]...` | the declared commands; run one and show what it writes, exiting as it did |
+| `logs`, `events` | shown, or followed with `--follow` |
+
+- **Every command takes** `--hub`, `--site`, `--target`, `--json` and
+  `-C DIR`, the first three also from `MURU_HOSTING_HUB`,
+  `MURU_HOSTING_SITE` and `MURU_HOSTING_TARGET`. A command that changes
+  something says on standard error which hub and site it acts on and
+  where each came from.
+
+- **The token** is `MURU_HOSTING_TOKEN` where that is set, else the one
+  kept for the hub: in the keychain on macOS, and in
+  `~/.config/muru-hosting/credentials.toml`, readable by the person
+  alone, elsewhere or with `MURU_HOSTING_KEYCHAIN=0`. The hub last
+  signed in to is kept beside it.
+
+- **The exit status** is 0 when done, 1 for a failure, 2 for wrong
+  usage, 3 for a refusal by the hub, 4 for a release that did not start,
+  5 for a canary that was aborted and 6 for a hub or a site that did not
+  answer.
+
+- **A deploy's check** runs the developer's `muructl check` on the
+  project, found in the project's `.venv` or on the path, and stops when
+  it fails. The Muru the site runs is compared with that `muructl` and a
+  difference is a warning. With no `muructl` the tool says nothing was
+  checked.
+
+- **A deploy's source** is packed by the tool's own rules (`pack.rs`;
+  #65): the files git does not ignore, without `.git`, `.venv`, caches,
+  `.muru` and `muru.local.toml`, with no times or owners. Where it came
+  from is read from git, for a project that is a directory within a
+  checkout as well: only changes beneath it make it dirty.
+
+- **A deploy is followed** by the hub's stream, or by asking where the
+  hub cannot stream. One that moves traffic as a canary is then followed
+  through the site's rollout to its end, which a deploy token cannot
+  read, so with one the tool stops once the canary has started.
+
+- **`deploy --dry-run`** says what would be uploaded and how traffic
+  would move. It does not yet set the project's settings beside the
+  site's, which the hub does not give (#62).
+
+Not built: `preview`, `env` and `secret` (#62), the tail of a failed
+release's log after a deploy fails, release builds for download, and
+running under `muructl hosting` itself, which waits on muruhq/muru#1145.

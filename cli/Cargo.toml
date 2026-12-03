@@ -1,0 +1,43 @@
+# The command line tool of muru-hosting (specification section 16): a
+# client of the hub's API, installed as `muru-hosting` and, so that
+# `muructl hosting ...` runs it, as `muructl-hosting`. A proof of concept,
+# as the rest of the repository is.
+
+[package]
+name = "muru-hosting"
+version = "0.1.0"
+edition = "2024"
+description = "Deploy a project to a muru-hosting site and operate the site, from a terminal"
+license = "Apache-2.0"
+publish = false
+
+# One binary. `just cli-install` puts it on the path under both names.
+
+[[bin]]
+name = "muru-hosting"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+flate2 = "1"
+ignore = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+toml_edit = "0.22"
+ureq = { version = "2", features = ["json"] }
+
+# The operating system's keychain, where there is one this tool reaches
+# without further libraries. Elsewhere the token is kept in a file.
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+strip = true
+lto = "thin"

@@ -141,7 +141,7 @@ their numbers are kept, since issues here name them.
     makes one**
     ([muruhq/muru#1147](https://github.com/muruhq/muru/issues/1147)),
     the client's half of item 1. The tool packs by rules of its own
-    until `muructl` does (section 16.5).
+    until `muructl` does (section 16.5; #65 here).
 
 19. **An application under `muructl serve` or `muructl run` cannot have
     the edge receive its uploads,** since upload routes exist only under

@@ -48,6 +48,23 @@ def digest_of(secret: str) -> str:
     return hashlib.sha256(secret.encode()).hexdigest()
 
 
+def _check(name: str, days: int | None, minutes: int | None = None) -> str:
+    """Refuse a name or a life a token cannot have, and return the name as it is kept."""
+
+    name = name.strip()
+
+    if not name or len(name) > 80:
+        raise ActionRefused("Give the token a name of up to 80 characters, saying what it is for.")
+
+    if days is not None and not 1 <= days <= MAX_DAYS:
+        raise ActionRefused(f"A token lasts between 1 and {MAX_DAYS} days.")
+
+    if minutes is not None and not 1 <= minutes <= MAX_DAYS * 24 * 60:
+        raise ActionRefused("A token lasts at least a minute.")
+
+    return name
+
+
 def _make(
     kind: Token.Kind,
     name: str,
@@ -61,17 +78,7 @@ def _make(
     or with neither until it is revoked.
     """
 
-    name = name.strip()
-
-    if not name or len(name) > 80:
-        raise ActionRefused("Give the token a name of up to 80 characters, saying what it is for.")
-
-    if days is not None and not 1 <= days <= MAX_DAYS:
-        raise ActionRefused(f"A token lasts between 1 and {MAX_DAYS} days.")
-
-    if minutes is not None and not 1 <= minutes <= MAX_DAYS * 24 * 60:
-        raise ActionRefused("A token lasts at least a minute.")
-
+    name = _check(name, days, minutes)
     lasts: timedelta | None = None
 
     if minutes is not None:
@@ -100,6 +107,35 @@ def _no_token() -> None:
         raise NotPermitted("A token cannot make or revoke tokens.")
 
 
+def check_personal(user: User, name: str, days: int, sites: list[str] | None = None) -> list[Site]:
+    """Refuse a personal token that could not be made, and return the sites it is narrowed to.
+
+    It is what `make_personal` checks, for whoever must know before the
+    token is made, as when a person agrees to a token a tool takes later.
+    """
+
+    _no_token()
+
+    if not user.is_active:
+        raise NotPermitted("A disabled account has no tokens.")
+
+    _check(name, days)
+    narrowed: list[Site] = []
+
+    for slug in sites or []:
+        owner, _, site_name = slug.partition("/")
+        found = (
+            services.sites_visible_to(user).filter(owner__username=owner, name=site_name).first()
+        )
+
+        if found is None:
+            raise ActionRefused(f"There is no site {slug} that you can see.")
+
+        narrowed.append(found)
+
+    return narrowed
+
+
 @observed(label="tokens.make_personal", capture="none")
 def make_personal(
     user: User,
@@ -115,23 +151,7 @@ def make_personal(
     than the person does at the moment it is used.
     """
 
-    _no_token()
-
-    if not user.is_active:
-        raise NotPermitted("A disabled account has no tokens.")
-
-    narrowed: list[Site] = []
-
-    for slug in sites or []:
-        owner, _, site_name = slug.partition("/")
-        found = (
-            services.sites_visible_to(user).filter(owner__username=owner, name=site_name).first()
-        )
-
-        if found is None:
-            raise ActionRefused(f"There is no site {slug} that you can see.")
-
-        narrowed.append(found)
+    narrowed = check_personal(user, name, days, sites)
 
     token, secret = _make(
         Token.Kind.PERSONAL,

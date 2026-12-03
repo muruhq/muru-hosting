@@ -14,6 +14,7 @@ urlpatterns = [
     path("account/", views.account, name="account"),
     path("account/password/", views.PasswordView.as_view(), name="account-password"),
     path("account/tokens/", views.account_token, name="account-token"),
+    path("device/", views.device, name="device"),
     path("tokens/<int:token>/revoke/", views.token_revoke, name="token-revoke"),
     path("accounts/", views.accounts, name="accounts"),
     path(ACCOUNT, views.account_admin, name="account-admin"),

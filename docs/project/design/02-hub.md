@@ -166,6 +166,7 @@ The calls a deploy needs and the calls that operate a site, in
 | Call | Does | A deploy token may |
 | --- | --- | --- |
 | `GET /api/v1/` | the API's description, an OpenAPI document, with no token | |
+| `POST /api/v1/device`, `POST /api/v1/device/token` | ask for a tool to be signed in, and take the token once a person has agreed (section 5.9.1), with no token | |
 | `GET /api/v1/whoami` | who the token is and what it reaches | yes |
 | `GET /api/v1/sites` | the sites the person sees, as far as the token reaches | no |
 | `GET /api/v1/sites/OWNER/NAME` | the hub's record of a site, the person's roles on it, and its releases and rollout as the daemon's own messages | no |

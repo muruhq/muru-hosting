@@ -21,6 +21,7 @@ class Call:
     path: str
     summary: str
     deploy_token: bool = False
+    token: bool = True
     query: dict[str, str] = field(default_factory=dict)
     body: str = ""
     takes: dict[str, str] = field(default_factory=dict)
@@ -30,6 +31,24 @@ class Call:
 SITE = "/sites/{owner}/{name}"
 
 CALLS = (
+    Call(
+        "POST",
+        "/device",
+        "Ask for a tool to be signed in: the codes, and the page where a person answers",
+        token=False,
+        takes={"client": "What the tool is, for the person who answers to read"},
+    ),
+    Call(
+        "POST",
+        "/device/token",
+        "The token, once a person has agreed",
+        token=False,
+        takes={"device_code": "The device code the tool was given (required)"},
+        answers={
+            200: "The token, shown this once, and whose it is",
+            400: "No token yet: authorization_pending, access_denied or expired_token",
+        },
+    ),
     Call("GET", "/whoami", "Who the token is and what it reaches", deploy_token=True),
     Call("GET", "/sites", "The sites the token's person may see"),
     Call("GET", SITE, "One site: the hub's record and what its daemon says of it now"),
@@ -192,6 +211,9 @@ def _operation(call: Call) -> dict[str, Any]:
         "x-deploy-token": call.deploy_token,
     }
 
+    if not call.token:
+        operation["security"] = []
+
     if call.body:
         operation["requestBody"] = {
             "required": True,
@@ -233,8 +255,8 @@ def document(hub_url: str) -> dict[str, Any]:
             "title": "muru-hosting",
             "version": VERSION,
             "description": "The hub's actions over HTTP. A proof of concept: nothing here is "
-            "stable. Every call but this one takes a token as a bearer token; a call marked "
-            "x-deploy-token also takes a site's deploy token.",
+            "stable. Every call takes a token as a bearer token, but this one and the two "
+            "that sign a tool in; a call marked x-deploy-token also takes a site's deploy token.",
         },
         "servers": [{"url": f"{hub_url.rstrip('/')}/api/{VERSION}"}],
         "components": {

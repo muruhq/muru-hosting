@@ -12,6 +12,9 @@ htmlcov/
 dist/
 build/
 
+# The command line tool's build
+/cli/target/
+
 # Documentation
 /docs/_build/
 

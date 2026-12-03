@@ -299,6 +299,54 @@ class Token(models.Model):
         return self.all_sites or self.sites.filter(pk=site.pk).exists()
 
 
+class DeviceGrant(models.Model):
+    """A command line tool asking to be signed in, until a person answers in a browser.
+
+    The tool is given a device code, which it keeps and asks with, and a
+    short user code, which it shows for the person to confirm on the hub's
+    page (specification section 16.4). Only a digest of the device code is
+    kept. A person who agrees says what the token is to be, and the token
+    is made when the tool next asks, so its secret is kept nowhere.
+    """
+
+    digest = models.CharField(max_length=64, unique=True)
+    user_code = models.CharField(max_length=9, unique=True)
+    client = models.CharField(max_length=80, help_text="What asked, as it described itself.")
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="device_grants",
+        help_text="Who answered.",
+    )
+    approved = models.BooleanField(
+        null=True, blank=True, help_text="What they answered; unknown until they have."
+    )
+    name = models.CharField(max_length=80, blank=True)
+    days = models.PositiveIntegerField(default=30)
+    read_only = models.BooleanField(default=False)
+    sites = models.JSONField(
+        default=list, blank=True, help_text="Sites as OWNER/NAME; all if none."
+    )
+    token = models.ForeignKey(
+        Token,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        help_text="The token made for the tool, once it has taken it.",
+    )
+
+    class Meta:
+        ordering = ("-created_at",)
+
+    def __str__(self) -> str:
+        return f"{self.user_code} for {self.client}"
+
+
 class AuditEntry(models.Model):
     """One action taken through the hub: who took it, by what right, what it was and how it ended.
 

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Sign in a command line tool{% endblock %}
+{% block content %}
+<h1>Sign in a command line tool</h1>
+{% if answered == "approved" %}
+<div class="card" role="status">
+  <p><strong>{{ grant.client }} is signed in as {{ request.user.get_username }}.</strong> Go back to the terminal: it has its token now, or will in a moment.</p>
+  <p>The token is listed on <a href="{% url 'account' %}#tokens">your account</a>, where you can revoke it.</p>
+</div>
+{% elif answered == "refused" %}
+<div class="card" role="status">
+  <p><strong>Refused.</strong> {{ grant.client }} was given nothing, and will stop asking.</p>
+</div>
+{% elif grant %}
+<p><strong>{{ grant.client }}</strong> asked to be signed in as you, {{ grant.created_at|timesince }} ago, and is showing this code:</p>
+<p><code class="secret">{{ grant.user_code }}</code></p>
+<p>Agree only if you started this yourself and the code in your terminal is the same. The tool is given a personal token, which can do what you can, narrowed to what you choose here.</p>
+<form method="post" action="{% url 'device' %}" class="card">
+  {% csrf_token %}
+  <input type="hidden" name="code" value="{{ grant.user_code }}">
+  <div class="row">
+    <div class="grow">
+      <label for="device-name">What the token is for</label>
+      <input type="text" id="device-name" name="name" required maxlength="80" autocomplete="off" value="{{ form.name }}">
+    </div>
+    <div>
+      <label for="device-days">Lasts, in days</label>
+      <input type="number" id="device-days" name="days" required min="1" max="366" value="{{ form.days }}">
+    </div>
+  </div>
+  <label for="device-sites">Only these sites, each as OWNER/NAME, separated by spaces</label>
+  <input type="text" id="device-sites" name="sites" autocomplete="off" spellcheck="false" value="{{ form.sites }}" aria-describedby="device-sites-help">
+  <p id="device-sites-help" class="muted small">Leave it empty for every site you can see.</p>
+  <p class="check"><input type="checkbox" id="device-read-only" name="read_only" value="1"{% if form.read_only %} checked{% endif %}> <label for="device-read-only">Read only: the token looks and changes nothing</label></p>
+  <button type="submit" name="answer" value="approve">Sign it in</button>
+  <button type="submit" name="answer" value="refuse" class="link" formnovalidate>Refuse</button>
+</form>
+{% else %}
+{% if code %}<p class="error" role="alert">No sign-in is waiting with the code {{ code }}. It may have run out: start again in the terminal.</p>{% endif %}
+<form method="get" action="{% url 'device' %}" class="card">
+  <label for="device-code">The code your terminal shows</label>
+  <input type="text" id="device-code" name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX">
+  <button type="submit">Continue</button>
+</form>
+{% endif %}
+{% endblock %}
