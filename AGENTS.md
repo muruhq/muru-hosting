@@ -146,6 +146,11 @@ for a proof of concept that uses Muru rather than being it.
   needs of the hub is added to the API, and to the description the hub
   serves of it, in the same change.
 
+- `tests/test_cli.py` and `tests/test_cli_under_muru.py` build the tool
+  and run it against the hub, and fail a call the API's description does
+  not have. They run with `just test`, need Cargo, and are run for any
+  change to the tool or to the hub's API.
+
 ## Tests
 
 - Tests are pytest, and run against SQLite unless a test is marked as

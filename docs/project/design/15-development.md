@@ -296,7 +296,30 @@ cli-install` puts it on the path under both its names.
 - **`just deploy` uses it** (section 15.2), so the development path is
   the one a member uses.
 
-So far its tests are unit tests of its own parts: the project's
-settings, what it reads of `muructl`'s answers, and what it writes. The
-tests against a real hub and against the API's description are not built
-(#66).
+What is built:
+
+- **Its own parts** have unit tests in `cli/`: the project's settings,
+  what it reads of `muructl`'s answers, and what it writes.
+
+- **Against a hub,** `tests/test_cli.py` builds the tool and runs it
+  against the hub on pytest-django's live server, with the stand-in for
+  a site's helper behind it: signing in with a token and through the
+  hub's page, linking a project, a deploy checked, packed, uploaded and
+  followed, what its exit status says, and the commands that operate a
+  site. Django's own server cannot stream, so there the tool follows a
+  deploy by asking.
+
+- **Against the description:** every call the hub's API receives in
+  those tests, with its method, its path, the names in its query and the
+  keys of its JSON body, is looked for in the description the hub
+  serves, and one that is not there fails the test that made it. What
+  the tool reads of an answer is checked by what it then prints.
+
+- **The whole chain,** in `tests/test_cli_under_muru.py`: the hub and
+  its jobs worker under `muructl run`, with a database file of their
+  own, a real daemon and helper, and the tool deploying a project that
+  the site then serves. A hub under Muru streams, so this is where the
+  tool follows a deploy's stream and a site's events.
+
+- **In CI** the `test` and `test-postgres` jobs build the tool before
+  the tests. On a machine with no Rust those tests are skipped.

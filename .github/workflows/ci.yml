@@ -32,6 +32,11 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync
+
+      # The tests run the command line tool against the hub, so it is built
+      # first, where a failure to build reads as one.
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo build --manifest-path cli/Cargo.toml
       - run: uv run pytest
 
   # The same tests on Postgres, with those marked as needing it.
@@ -58,6 +63,11 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync
+
+      # The tests run the command line tool against the hub, so it is built
+      # first, where a failure to build reads as one.
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo build --manifest-path cli/Cargo.toml
       - run: uv run pytest
 
   docs:

@@ -1,0 +1,206 @@
+"""The command line tool against a hub that Muru runs, deploying to a real site.
+
+`tests/test_cli.py` runs the tool against Django's own server and a
+stand-in for the site. Here the whole chain is real: the hub and its jobs
+worker under `muructl run`, as `just dev` runs them, a Muru daemon with
+the site helper beside it, and the tool between them. It is what shows
+that a deploy made with the tool serves, and that the tool follows the
+hub's streams, which only a hub under Muru can give (specification
+section 15.8).
+
+The hub is a process of its own with a database of its own, a file made
+for the test, so nothing here reads or writes the test database.
+"""
+
+import os
+import signal
+import subprocess
+import sys
+import urllib.request
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+from tests.conftest import ROOT, RunningSite, _free_port, _wait_for
+from tests.test_cli import Tool, build_tool
+
+# What the hub is given before it starts: an owner, the site that is
+# already running, and a token for the owner. It prints the token.
+
+SETUP = """
+from hub.accounts.models import User
+from hub.hosting import services, tokens
+
+owner = User.objects.create_user("alice", password="correct horse")
+services.register_local_site(owner, "blog", {helper!r}, {token!r}, {url!r}, {site_dir!r})
+print(tokens.make_personal(owner, "laptop", 1)[1])
+"""
+
+
+@dataclass(frozen=True)
+class RunningHub:
+    """A hub under `muructl run`, and a token for the owner of its one site."""
+
+    url: str
+    token: str
+
+
+@pytest.fixture(scope="module")
+def running_hub(
+    running_site: RunningSite, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[RunningHub]:
+    """Run the hub and its jobs worker under Muru, with the running site registered."""
+
+    data = tmp_path_factory.mktemp("hub")
+    port, dashboard = _free_port(), _free_port()
+    url = f"http://127.0.0.1:{port}"
+
+    # The hub's own settings, with a database that is a file in its data
+    # directory whatever the test suite itself runs on.
+
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in {"DATABASE_URL", "DJANGO_SETTINGS_MODULE"}
+        and not name.startswith(("HUB_", "MURU_"))
+    }
+    environment |= {"HUB_DEBUG": "1", "HUB_URL": url}
+    manage = [sys.executable, "manage.py"]
+    before = environment | {"MURU_DATA_DIR": str(data)}
+
+    subprocess.run(
+        [*manage, "migrate", "--noinput"], cwd=ROOT, env=before, check=True, capture_output=True
+    )
+    setup = SETUP.format(
+        helper=running_site.helper_address,
+        token=running_site.token,
+        url=running_site.url,
+        site_dir=str(running_site.site_dir),
+    )
+    made = subprocess.run(
+        [*manage, "shell", "-c", setup],
+        cwd=ROOT,
+        env=before,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    # Its ports are free ones, since the run table's are those of `just dev`.
+
+    log = (data / "run.log").open("wb")
+    hub = subprocess.Popen(
+        [
+            "muructl", "run", str(ROOT),
+            "--port", str(port),
+            "--dashboard", f"127.0.0.1:{dashboard}",
+            "--data-dir", str(data),
+            "--no-https", "--no-reload", "--no-toolbar", "--no-tracing",
+        ],
+        env=environment,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+    )  # fmt: skip
+
+    try:
+        _wait_for(port, hub, "the hub under muructl run")
+
+        yield RunningHub(url=url, token=made.stdout.strip().splitlines()[-1])
+    finally:
+        hub.send_signal(signal.SIGINT)
+
+        try:
+            hub.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            hub.kill()
+
+        log.close()
+
+
+@pytest.fixture
+def tool(running_hub: RunningHub, tmp_path: Path) -> Tool:
+    """Give a test the tool, signed in to the running hub as the site's owner."""
+
+    return Tool(
+        build_tool(),
+        running_hub.url,
+        tmp_path / "config",
+        token=running_hub.token,
+        always=["--site", "alice/blog"],
+    )
+
+
+def test_a_deploy_made_with_the_tool_serves_and_its_streams_are_followed(
+    tool: Tool, running_hub: RunningHub, running_site: RunningSite, tmp_path: Path
+) -> None:
+    project = tmp_path / "shop"
+    project.mkdir()
+    (project / "static").mkdir()
+    (project / "shop.py").write_text(
+        "def application(environ, start_response):\n"
+        "    start_response('200 OK', [('Content-Type', 'text/plain')])\n"
+        "    return [b'deployed by the tool']\n"
+    )
+    (project / "static" / "mark.txt").write_text("packed by muructl\n")
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "shop"\nversion = "1"\nrequires-python = ">=3.12"\n\n'
+        '[tool.muru]\nentrypoint = "shop:application"\n\n'
+        '[[tool.muru.static]]\npath = "/static/"\ndir = "static"\n'
+    )
+
+    ran = tool.run("-C", str(project), "deploy", "--json", "-m", "The whole chain")
+
+    assert ran.status == 0, ran.err
+    assert "check: shop:application loads" in ran.err
+
+    deploy = ran.json
+
+    assert (deploy["state"], deploy["finished"]) == ("serving", True)
+
+    # The site serves what was packed on this side.
+
+    with urllib.request.urlopen(running_site.url, timeout=10) as page:
+        assert page.read() == b"deployed by the tool"
+
+    with urllib.request.urlopen(running_site.url + "static/mark.txt", timeout=10) as mark:
+        assert mark.read() == b"packed by muructl\n"
+
+    # A hub under Muru streams, which is how the tool followed the deploy.
+
+    asked = urllib.request.Request(
+        f"{running_hub.url}/api/v1/sites/alice/blog/deploys/{deploy['id']}/stream",
+        headers={"Authorization": f"Bearer {running_hub.token}", "Accept": "text/event-stream"},
+    )
+
+    with urllib.request.urlopen(asked, timeout=10) as stream:
+        assert stream.headers["Content-Type"].startswith("text/event-stream")
+        assert b"event: finished" in stream.read()
+
+    # The site's releases and its state come through the same hub.
+
+    listed = tool.run("release", "list")
+
+    assert listed.status == 0, listed.err
+    assert deploy["release"] in listed.out
+
+    # Its events are followed until the tool is stopped: a stream with no end.
+
+    following = subprocess.Popen(
+        tool.command("events", "--follow", "--json"),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=tool.environment(),
+    )
+
+    try:
+        assert following.stdout is not None
+        first = following.stdout.readline()
+
+        assert first.startswith("{"), following.stderr.read() if following.stderr else ""
+        assert following.poll() is None
+    finally:
+        following.kill()
+        following.wait(timeout=10)
