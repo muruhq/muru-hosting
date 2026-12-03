@@ -188,9 +188,12 @@ def claim(device_code: str) -> Claim:
     """
 
     with transaction.atomic():
+        # The row is locked alone, so that two askers at once are given one
+        # token between them. Postgres will not lock through the join to a
+        # user who may not be there yet, so the user is read after.
+
         grant = (
             DeviceGrant.objects.select_for_update()
-            .select_related("user")
             .filter(digest=tokens.digest_of(device_code))
             .first()
         )
