@@ -305,6 +305,9 @@ runs it. Run that way, its help and its errors name `muructl hosting`.
   name where it is a branch, and whether the checkout has uncommitted
   changes, anywhere in it.
 
+- **A deploy that a newer one replaced** before it started (section
+  8.3.1) ends the command with status 1 and the hub's word for why.
+
 - **A deploy is followed** by the hub's stream, or by asking where the
   hub cannot stream. One that moves traffic as a canary is then followed
   through the site's rollout to its end, which a deploy token cannot

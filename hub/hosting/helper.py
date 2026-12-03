@@ -35,6 +35,7 @@ CHANGES = {
     "apply_config": "muru.admin.v1.Admin/ApplyConfig",
     "upload_source": "muruhosting.site.v1.Sources/UploadSource",
     "deploy": "muru.admin.v1.Admin/Deploy",
+    "drain": "muru.admin.v1.Admin/DrainRelease",
     "rollback": "muru.admin.v1.Admin/Rollback",
     "promote": "muru.admin.v1.Admin/PromoteRelease",
     "restart": "muru.admin.v1.Admin/RestartRelease",
@@ -262,6 +263,21 @@ class HelperClient:
             raise HelperError("reading the site's application", error) from error
 
         return found
+
+    @observed(label="helper.drain", category="external", capture="none")
+    def drain(self, release: str) -> admin_pb2.Release:
+        """Take a release out of traffic, let its requests finish and stop it."""
+
+        try:
+            drained: admin_pb2.Release = self._admin.DrainRelease(
+                admin_pb2.DrainReleaseRequest(app=APP, release=release),
+                metadata=self._metadata,
+                timeout=TIMEOUT,
+            )
+        except grpc.RpcError as error:
+            raise HelperError("stopping the release", error) from error
+
+        return drained
 
     @observed(label="helper.rollback", category="external", capture="none")
     def rollback(self) -> admin_pb2.Release:

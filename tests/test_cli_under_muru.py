@@ -204,3 +204,48 @@ def test_a_deploy_made_with_the_tool_serves_and_its_streams_are_followed(
     finally:
         following.kill()
         following.wait(timeout=10)
+
+
+def test_a_deploy_whose_command_fails_leaves_no_release_running(
+    tool: Tool, running_site: RunningSite, tmp_path: Path
+) -> None:
+    project = tmp_path / "shop"
+    project.mkdir()
+    (project / "shop.py").write_text(
+        "def application(environ, start_response):\n"
+        "    start_response('200 OK', [('Content-Type', 'text/plain')])\n"
+        "    return [b'never served']\n"
+    )
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "shop"\nversion = "1"\nrequires-python = ">=3.12"\n\n'
+        '[tool.muru]\nentrypoint = "shop:application"\n\n'
+        "[tool.muru.commands.refuse]\n"
+        'description = "Fail, as a migration that cannot be applied would"\n'
+        'run = ["python", "-c", "raise SystemExit(3)"]\n'
+    )
+
+    with urllib.request.urlopen(running_site.url, timeout=10) as page:
+        before = page.read()
+
+    ran = tool.run("-C", str(project), "deploy", "--before-traffic", "refuse", "--json")
+
+    assert ran.status == 4, ran.err
+
+    deploy = ran.json
+
+    assert deploy["state"] == "failed"
+    assert "traffic has not moved" in deploy["message"]
+    assert f"Release {deploy['release']} was stopped." in deploy["message"]
+
+    # Traffic is where it was, and the daemon no longer runs the release.
+
+    with urllib.request.urlopen(running_site.url, timeout=10) as page:
+        assert page.read() == before
+
+    listed = tool.run("release", "list", "--json")
+
+    assert listed.status == 0, listed.err
+
+    made = next(one for one in listed.json["releases"] if one["id"] == deploy["release"])
+
+    assert made["state"] in {"draining", "stopped"}, made

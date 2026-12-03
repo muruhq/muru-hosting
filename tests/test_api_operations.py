@@ -410,7 +410,9 @@ def test_a_command_that_fails_leaves_traffic_where_it_was(
     deploy = Deploy.objects.get(pk=made["id"])
 
     assert deploy.state == Deploy.State.FAILED
-    assert deploy.message == "migrate failed (run 7): exited with 1; traffic has not moved."
+    assert deploy.message.startswith(
+        "migrate failed (run 7): exited with 1; traffic has not moved."
+    )
     tape.where(label="HelperClient.run_command").assert_once()
     tape.where(label="HelperClient.promote").assert_never()
 

@@ -148,6 +148,7 @@ h2 { margin: 2rem 0 0.75rem; font-size: 1.15rem; }
 
 .state-ready, .state-serving, .state-canary { border-color: var(--ok); color: var(--ok); }
 .state-failed { border-color: var(--error); color: var(--error); }
+.state-superseded { border-color: var(--muted); color: var(--muted); }
 
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1.5rem; margin: 1rem 0; }
 .facts dt { color: var(--muted); }

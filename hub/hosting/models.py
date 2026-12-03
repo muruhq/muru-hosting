@@ -137,6 +137,11 @@ class Deploy(models.Model):
         HELD = "held", "Started and held"
         CANARY = "canary", "Started as a canary"
         FAILED = "failed", "Failed"
+        SUPERSEDED = "superseded", "Replaced by a newer deploy"
+
+    # The states of a deploy whose job is at work on the site.
+
+    UNDER_WAY = (State.UPLOADING, State.DEPLOYING, State.RUNNING)
 
     site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="deploys")
     source_name = models.CharField(
@@ -193,6 +198,9 @@ class Deploy(models.Model):
         default=dict, blank=True, help_text="The trace the deploy was asked for in."
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    touched_at = models.DateTimeField(
+        auto_now=True, help_text="When the job last recorded a step, which shows one that died."
+    )
     finished_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

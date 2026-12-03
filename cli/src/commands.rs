@@ -677,6 +677,13 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
             Ok(0)
         }
         "canary" => follow_canary(context, &api, &site_path, text(&made, "release")),
+        "superseded" => {
+            // Nothing of it ran, so there is no release to look at.
+
+            eprintln!("error: the deploy did not run: {}", text(&made, "message"));
+
+            Ok(exit::FAILED)
+        }
         _ => {
             eprintln!("error: the deploy failed: {}", text(&made, "message"));
             eprintln!("`muructl hosting events` and `muructl hosting logs` show more.");

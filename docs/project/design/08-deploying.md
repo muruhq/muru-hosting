@@ -121,12 +121,34 @@ sequenceDiagram
   with the held release (`RunCommand` naming the release, detached), and
   waits for each to end, for at most half an hour. A command that fails,
   or cannot be started, fails the deploy with what the daemon said, and
-  traffic stays where it was. The held release is left running (#63).
+  traffic stays where it was. The held release, which now will get no
+  traffic, is drained and stopped (`DrainRelease`) and the deploy's
+  message says so, unless the deploy asked for the release to be held.
+  A release the daemon says is serving is never stopped, and one that
+  could not be stopped is said to be still running.
 
 - **Then traffic.** A switch is `PromoteRelease`. A canary is
   `StartRollout`, after which the deploy has ended, as `canary`: the
   rollout goes on in the daemon, and is followed and controlled as any
   rollout is (section 8.4). The job does not follow it to its end.
+
+- **One deploy at a time for a site.** A job takes its turn before it
+  does anything: with the site's row locked, it looks for another deploy
+  whose job is at work on the site and, finding none, marks its own as
+  under way. Finding one, it waits and asks again every two seconds,
+  holding its worker while it does. A deploy that a newer one has
+  followed by the time its turn would come does not run and ends as
+  `superseded`, a state of its own, which whoever follows it is told as
+  they are of any end. A deploy that has recorded no step for longer
+  than any step may take (35 minutes) is one whose job died: it is ended
+  as failed and holds the site no longer. Taking a dead job's deploy up
+  again is not built (#25).
+
+- **Traffic is not moved by hand while a deploy is at work.** A
+  rollback, a promotion and the start of a canary are refused, naming
+  the deploy, until it has ended. Pausing or aborting a canary that is
+  under way, a restart and the maintenance page are not, since a deploy
+  that started a canary has ended.
 
 - **Each step is recorded on the deploy** before the next is taken: the
   runs started with their ids, and what the job is doing now. A job run

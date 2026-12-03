@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import timedelta
 from typing import Any, cast
 
 import wrapture
 from django.conf import settings
+from django.db import transaction
+from django.db.models import QuerySet
 from django.tasks import task
 from django.utils import timezone
 
@@ -30,6 +33,14 @@ RELEASE_TIMEOUT = 600.0
 
 COMMAND_TIMEOUT = 1800.0
 COMMAND_POLL = 1.0
+
+# One deploy job acts on a site at a time (specification section 8.3). A
+# job whose site has another under way asks again this often. A deploy
+# that has recorded no step for longer than any step may take is one whose
+# job died, and no longer holds the site.
+
+TURN_POLL = 2.0
+ABANDONED_AFTER = timedelta(seconds=COMMAND_TIMEOUT + 300)
 
 # How a deploy that worked ends, by how its traffic moves.
 
@@ -51,7 +62,13 @@ def run_deploy(deploy_id: int) -> None:
     deploy = Deploy.objects.select_related("site", "site__owner").get(pk=deploy_id)
     site = deploy.site
 
-    if deploy.state in {Deploy.State.FAILED, *ENDS.values()}:
+    if deploy.state in {Deploy.State.FAILED, Deploy.State.SUPERSEDED, *ENDS.values()}:
+        return
+
+    # A job run again holds its turn already. One that starts takes it,
+    # waiting for a deploy under way, or finds a newer deploy has its place.
+
+    if deploy.state == Deploy.State.QUEUED and not _take_turn(deploy):
         return
 
     # The job joins the trace that asked for the deploy, so the request, the
@@ -78,6 +95,61 @@ def run_deploy(deploy_id: int) -> None:
             _finish(deploy, ENDS[deploy.strategy], "")
         finally:
             audit.add_calls(deploy, calls)
+
+
+def under_way(site: Site) -> QuerySet[Deploy]:
+    """Return the deploys whose jobs are at work on a site, without those whose job died."""
+
+    return site.deploys.filter(
+        state__in=Deploy.UNDER_WAY, touched_at__gte=timezone.now() - ABANDONED_AFTER
+    )
+
+
+def _take_turn(deploy: Deploy) -> bool:
+    """Wait until no other deploy is at work on the site, and say whether this one still runs.
+
+    The site's row is locked while the job looks and takes its turn, so two
+    jobs cannot both find the site free. A deploy that a newer one has
+    followed does not run: it ends as superseded, and the newer one takes
+    the turn when it comes.
+    """
+
+    while True:
+        with transaction.atomic():
+            site = Site.objects.select_for_update().get(pk=deploy.site_id)
+            newer = (
+                site.deploys.filter(pk__gt=deploy.pk)
+                .exclude(state__in=[Deploy.State.FAILED, Deploy.State.SUPERSEDED])
+                .order_by("pk")
+                .last()
+            )
+
+            if newer is not None:
+                _finish(
+                    deploy,
+                    Deploy.State.SUPERSEDED,
+                    f"Deploy {newer.pk} came after it and took its place before it started.",
+                )
+
+                return False
+
+            # A deploy whose job died is ended, so that it shows as what it
+            # is and holds nothing.
+
+            dead = site.deploys.filter(
+                state__in=Deploy.UNDER_WAY, touched_at__lt=timezone.now() - ABANDONED_AFTER
+            )
+
+            for abandoned in dead.exclude(pk=deploy.pk):
+                _finish(abandoned, Deploy.State.FAILED, "Its job stopped before the deploy ended.")
+
+            if not under_way(site).exclude(pk=deploy.pk).exists():
+                _set(deploy, state=Deploy.State.UPLOADING, step="")
+
+                return True
+
+        _set(deploy, step="Waiting for the deploy before it")
+        time.sleep(TURN_POLL)
 
 
 def _deploy(deploy: Deploy, helper: HelperClient) -> None:
@@ -143,9 +215,23 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
     # stands, and a failure leaves traffic where it was (specification
     # section 8.3).
 
-    for name in deploy.before_traffic:
-        with wrapture.block("deploy:command", data={"command": name}):
-            _run_before_traffic(deploy, helper, name)
+    try:
+        for name in deploy.before_traffic:
+            with wrapture.block("deploy:command", data={"command": name}):
+                _run_before_traffic(deploy, helper, name)
+    except (DeployFailed, HelperError) as error:
+        # The release is ready, has no traffic and now will get none, so it
+        # is not left running, unless the deploy asked for it to be held.
+
+        said = str(error).rstrip(".") + "."
+
+        if deploy.hold:
+            raise DeployFailed(said) from error
+
+        with wrapture.block("deploy:stop"):
+            stopped = _stop_held(deploy, helper)
+
+        raise DeployFailed(f"{said} {stopped}") from error
 
     if deploy.before_traffic or deploy.canary is not None:
         with wrapture.block("deploy:traffic", data={"strategy": deploy.strategy}):
@@ -197,6 +283,28 @@ def _run_before_traffic(deploy: Deploy, helper: HelperClient, name: str) -> None
         said = record.message or f"it exited with {record.exit_code}"
 
         raise DeployFailed(f"{name} failed (run {known['run']}): {said}; traffic has not moved.")
+
+
+def _stop_held(deploy: Deploy, helper: HelperClient) -> str:
+    """Drain and stop the held release of a deploy that failed, and say what came of it.
+
+    A release that serves is never stopped, whatever the deploy believes
+    of it.
+    """
+
+    name = deploy.release
+
+    try:
+        release = helper.release(name)
+
+        if release is None or release.serving:
+            return f"Release {name} was left as it is."
+
+        helper.drain(name)
+    except HelperError as error:
+        return f"Release {name} is still running, since it could not be stopped: {error}."
+
+    return f"Release {name} was stopped."
 
 
 def _move_traffic(deploy: Deploy, helper: HelperClient) -> None:
@@ -258,7 +366,7 @@ def _set(deploy: Deploy, **fields: Any) -> None:
     for name, value in fields.items():
         setattr(deploy, name, value)
 
-    deploy.save(update_fields=list(fields))
+    deploy.save(update_fields=[*fields, "touched_at"])
 
 
 def _finish(deploy: Deploy, state: Deploy.State, message: str) -> None:
@@ -268,11 +376,15 @@ def _finish(deploy: Deploy, state: Deploy.State, message: str) -> None:
     deploy.step = ""
     deploy.message = message
     deploy.finished_at = timezone.now()
-    deploy.save(update_fields=["state", "step", "message", "finished_at"])
+    deploy.save(update_fields=["state", "step", "message", "finished_at", "touched_at"])
+
+    # A site being created is settled by the deploy that serves or fails,
+    # not by one that leaves traffic alone or never ran.
 
     site = deploy.site
+    settles = state in {Deploy.State.SERVING, Deploy.State.FAILED}
 
-    if site.state != Site.State.CREATING or state in {Deploy.State.HELD, Deploy.State.CANARY}:
+    if site.state != Site.State.CREATING or not settles:
         return
 
     if state == Deploy.State.SERVING:

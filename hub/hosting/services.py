@@ -617,11 +617,28 @@ def _operate(
     return message
 
 
+def _no_deploy_under_way(site: Site) -> None:
+    """Refuse to move a site's traffic by hand while a deploy's job is at work on it.
+
+    The job moves traffic itself when it gets there, so the two would
+    cross (specification section 8.3).
+    """
+
+    deploy = tasks.under_way(site).order_by("pk").last()
+
+    if deploy is not None:
+        raise ActionRefused(
+            f"Deploy {deploy.pk} is under way and moves the site's traffic itself. "
+            "Wait for it to end."
+        )
+
+
 @observed(label="sites.roll_back")
 def roll_back(site: Site, actor: User | None = None) -> str:
     """Move a site's traffic back to the release that served before."""
 
     rule = _admit(site, actor, OPERATES)
+    _no_deploy_under_way(site)
 
     def call(helper: HelperClient) -> str:
         return f"Traffic is going back to release {helper.rollback().id}."
@@ -634,6 +651,7 @@ def promote(site: Site, release: str, actor: User | None = None) -> str:
     """Move a site's traffic to one of its releases."""
 
     rule = _admit(site, actor, OPERATES)
+    _no_deploy_under_way(site)
 
     def call(helper: HelperClient) -> str:
         return f"Traffic is going to release {helper.promote(release).id}."
@@ -765,6 +783,7 @@ def start_rollout(
     """Start a canary: a held release takes a rising share of a site's requests, step by step."""
 
     rule = _admit(site, actor, OPERATES)
+    _no_deploy_under_way(site)
     shares = canary_of(steps, hold_seconds, min_requests).steps
 
     def call(helper: HelperClient) -> str:
