@@ -12,12 +12,14 @@ processes and directories of the developer's own:
   daemon status` says it is), the site directory and its token.
 
 Usage: local-site.py up OWNER/NAME
+       local-site.py restart OWNER/NAME
        local-site.py down OWNER/NAME
        local-site.py show OWNER/NAME
 
 `up` starts both and prints the arguments for `manage.py register_site`,
-which the `just site-up` recipe runs. `down` stops both and removes the
-directories.
+which the `just site-up` recipe runs. `restart` puts both on the pinned
+`muructl`, as after Muru is upgraded, and keeps everything of the site.
+`down` stops both and removes the directories.
 """
 
 from __future__ import annotations
@@ -244,6 +246,62 @@ def up(slug: str) -> None:
     show(site)
 
 
+def stop_helper(site: LocalSite) -> None:
+    """Stop a site's helper, which runs in a session of its own, and wait for its port."""
+
+    if site.helper_pid:
+        try:
+            os.killpg(site.helper_pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+    deadline = time.monotonic() + 30
+
+    while listening(site.helper_port):
+        if time.monotonic() > deadline:
+            raise SystemExit(f"the helper of {site.slug} did not stop")
+
+        time.sleep(0.2)
+
+
+def restart(slug: str) -> None:
+    """Put a site's daemon and helper on the pinned muructl, keeping the site as it is.
+
+    The daemon is re-executed from the installed `muructl` while its hosts
+    and edge keep serving, which `muructl daemon upgrade` does. Where that
+    is refused, as between two releases of Muru that cannot hand over, the
+    daemon is shut down and started, and the site is down for that long.
+    Its state, releases, token and ports stay either way.
+    """
+
+    site = load(slug)
+
+    if site is None:
+        raise SystemExit(f"there is no local site {slug}")
+
+    stop_helper(site)
+
+    if listening(site.port):
+        (site.home / "muru.toml").write_text(
+            TEMPLATE.read_text().format(listen=f"127.0.0.1:{site.port}")
+        )
+
+        try:
+            muructl("daemon", "upgrade", *site.daemon_flags())
+            print(f"{slug}: the daemon was upgraded where it runs", file=sys.stderr)
+        except SystemExit as refused:
+            print(f"{slug}: {refused}\nshutting the daemon down to start it", file=sys.stderr)
+            muructl("daemon", "stop", "--shutdown", *site.daemon_flags())
+
+    # What is not running now is started, the helper always.
+
+    up(slug)
+    version = json.loads(muructl("daemon", "status", "--json", *site.daemon_flags()).stdout).get(
+        "version", ""
+    )
+    print(f"{slug}: the daemon is Muru {version}", file=sys.stderr)
+
+
 def show(site: LocalSite) -> None:
     """Print the arguments `manage.py register_site` takes for the site."""
 
@@ -262,13 +320,7 @@ def down(slug: str) -> None:
     if site is None:
         raise SystemExit(f"there is no local site {slug}")
 
-    # The helper runs in a session of its own, so its whole group is stopped.
-
-    if site.helper_pid:
-        try:
-            os.killpg(site.helper_pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
+    stop_helper(site)
 
     if Path(site.admin_socket()).exists():
         muructl("daemon", "stop", "--shutdown", *site.daemon_flags())
@@ -278,16 +330,21 @@ def down(slug: str) -> None:
     print(f"stopped {slug} and removed {site.home}", file=sys.stderr)
 
 
+ACTIONS = {"up", "restart", "down", "show"}
+
+
 def main(arguments: list[str]) -> None:
     """Start, stop or show a local site."""
 
-    if len(arguments) != 2 or arguments[0] not in {"up", "down", "show"} or "/" not in arguments[1]:
+    if len(arguments) != 2 or arguments[0] not in ACTIONS or "/" not in arguments[1]:
         raise SystemExit(__doc__)
 
     action, slug = arguments
 
     if action == "up":
         up(slug)
+    elif action == "restart":
+        restart(slug)
     elif action == "down":
         down(slug)
     else:

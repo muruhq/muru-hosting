@@ -132,7 +132,13 @@ directories on the developer's machine, run as the developer's own user.
   5.3). The recipe asks the hub first (`register_site --check`), so a
   site that would be refused has nothing started for it. `just
   site-start OWNER/NAME` starts the daemon and helper of a site already
-  registered, as after the machine restarts. `just site-down OWNER/NAME`
+  registered, as after the machine restarts. `just site-restart
+  OWNER/NAME` puts both on the pinned `muructl`, as after Muru is
+  upgraded: the helper is stopped and started, and the daemon is
+  re-executed where it runs with `muructl daemon upgrade`, its hosts
+  and edge serving throughout, or shut down and started where Muru
+  refuses that. The site keeps its state, releases, token, ports and
+  registration. `just site-down OWNER/NAME`
   forgets the site, stops both and removes the directories. The hub's job for creating a
   `local` site starts nothing: it deploys the hello site through the
   helper, as for any site (section 7.1). Removing one forgets it.

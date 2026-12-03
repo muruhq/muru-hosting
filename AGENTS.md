@@ -307,6 +307,7 @@ the pre-commit hook, and inserts the missing blank lines with `--fix`.
 | `just site-up OWNER/NAME` | Start a site on this machine (its own Muru daemon and the site helper) and register it with the hub, which deploys the hello site to it once `just worker` runs |
 | `just site-down OWNER/NAME` | Forget a site on this machine, stop its daemon and helper and remove its directories |
 | `just site-start OWNER/NAME` | Start the daemon and helper of a site already registered, as after this machine restarts |
+| `just site-restart OWNER/NAME` | Put a site's daemon and helper on the pinned `muructl`, as after Muru is upgraded, keeping its releases and registration |
 | `just deploy OWNER/NAME PATH` | Deploy a directory to a site with the command line tool, through the running hub's API, with a deploy token made for it; the tool's flags follow, such as `--hold`, `--canary 10,50` and `--before-traffic COMMAND` |
 | `just cli ARGS` | Run the command line tool as built from `cli/`, as in `just cli whoami` |
 | `just cli-check` | rustfmt, clippy and the tests of the command line tool |

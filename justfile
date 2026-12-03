@@ -56,6 +56,10 @@ site-up site:
 site-start site:
     uv run python scripts/local-site.py up {{site}} > /dev/null
 
+# Put a site's daemon and helper on the pinned muructl, as after Muru is upgraded, keeping its releases and registration
+site-restart site:
+    uv run python scripts/local-site.py restart {{site}} > /dev/null
+
 # Forget a site on this machine, stop its daemon and helper and remove its directories
 site-down site:
     -{{dev}} uv run python manage.py forget_site {{site}}
