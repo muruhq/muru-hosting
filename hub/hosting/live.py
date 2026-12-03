@@ -78,11 +78,31 @@ def event_json(event: admin_pb2.Event) -> str:
 
 
 class SiteFeed:
-    """What one open page is sent about one site."""
+    """What one open page, or one follower through the API, is sent about one site.
 
-    def __init__(self, address: str, token: str) -> None:
+    A page takes the log and the events together, with `log-reset` and
+    `changed` to keep itself in step. A follower through the API takes one
+    of the two (`log` or `events` alone), without those, and with each
+    event written by `write_event`.
+    """
+
+    def __init__(
+        self,
+        address: str,
+        token: str,
+        *,
+        log: bool = True,
+        events: bool = True,
+        page: bool = True,
+        lines: int = LOG_LINES,
+        last: int = EVENTS,
+        write_event: Callable[[admin_pb2.Event], str] = event_json,
+    ) -> None:
         self._address = address
         self._metadata = (("authorization", f"Bearer {token}"),)
+        self._wants_log, self._wants_events, self._page = log, events, page
+        self._lines, self._last = lines, last
+        self._write_event = write_event
         self._queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=1000)
         self._log: asyncio.Task[None] | None = None
 
@@ -111,6 +131,9 @@ class SiteFeed:
     def _follow_log(self, stub: admin_pb2_grpc.AdminStub) -> None:
         """Start following the serving release's log, in place of any log followed before."""
 
+        if not self._wants_log:
+            return
+
         if self._log is not None:
             self._log.cancel()
 
@@ -120,11 +143,19 @@ class SiteFeed:
         """Send the serving release's log, from its last lines on, for as long as it can be read."""
 
         while True:
-            await self._queue.put(sse("log-reset"))
+            if self._page:
+                await self._queue.put(sse("log-reset"))
+
             tail = stub.TailLogs(
-                admin_pb2.TailLogsRequest(app=APP, lines=LOG_LINES, follow=True),
+                admin_pb2.TailLogsRequest(app=APP, lines=self._lines, follow=True),
                 metadata=self._metadata,
             )
+
+            # A page is sent the log's last lines afresh each time, after a
+            # reset. A follower that cannot be reset is sent them once.
+
+            if not self._page:
+                self._lines = 0
 
             # The stream ends when the release does, and fails while the
             # site has no release: either way, ask again in a while.
@@ -136,29 +167,43 @@ class SiteFeed:
             await asyncio.sleep(RETRY)
 
     async def _events(self, stub: admin_pb2_grpc.AdminStub) -> None:
-        """Send the daemon's latest events, then each new one as it is recorded."""
+        """Send the daemon's latest events, then each new one as it is recorded.
+
+        Where the watch breaks it is taken up after the last event seen, so
+        none is sent twice and none is missed.
+        """
+
+        after = 0
 
         while True:
-            after = 0
-
             try:
-                listed = await stub.ListEvents(
-                    admin_pb2.ListEventsRequest(last=EVENTS), metadata=self._metadata
-                )
+                # With no earlier events wanted, the newest is still asked
+                # for, to know where the new ones start.
 
-                for event in listed.events:
-                    await self._queue.put(sse("event", event_json(event)))
+                if not after:
+                    listed = await stub.ListEvents(
+                        admin_pb2.ListEventsRequest(last=max(self._last, 1)),
+                        metadata=self._metadata,
+                    )
 
-                if listed.events:
-                    after = listed.events[-1].sequence
+                    for event in listed.events:
+                        after = event.sequence
+
+                        if self._wants_events and self._last:
+                            await self._queue.put(sse("event", self._write_event(event)))
 
                 watch = stub.WatchEvents(
                     admin_pb2.WatchEventsRequest(after=after), metadata=self._metadata
                 )
 
                 async for event in watch:
-                    await self._queue.put(sse("event", event_json(event)))
-                    await self._queue.put(sse("changed"))
+                    after = event.sequence
+
+                    if self._wants_events:
+                        await self._queue.put(sse("event", self._write_event(event)))
+
+                    if self._page:
+                        await self._queue.put(sse("changed"))
 
                     if event.type in SWITCHES:
                         self._follow_log(stub)
@@ -175,7 +220,8 @@ async def site_stream(scope: Scope, receive: Receive, send: Send) -> None:
     having checked that the person may see the site.
     """
 
-    feed = SiteFeed(scope["state"]["helper_address"], scope["state"]["helper_token"])
+    state = scope["state"]
+    feed = SiteFeed(state["helper_address"], state["helper_token"], **state.get("feed", {}))
 
     await send(
         {

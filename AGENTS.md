@@ -288,7 +288,7 @@ the pre-commit hook, and inserts the missing blank lines with `--fix`.
 | `just site-up OWNER/NAME` | Start a site on this machine (its own Muru daemon and the site helper) and register it with the hub, which deploys the hello site to it once `just worker` runs |
 | `just site-down OWNER/NAME` | Forget a site on this machine, stop its daemon and helper and remove its directories |
 | `just site-start OWNER/NAME` | Start the daemon and helper of a site already registered, as after this machine restarts |
-| `just deploy OWNER/NAME PATH` | Deploy a directory to a site through the running hub's API and follow the deploy; `--hold` starts the release without traffic |
+| `just deploy OWNER/NAME PATH` | Deploy a directory to a site through the running hub's API and follow the deploy; `--hold` starts the release without traffic, `--canary 10,50` moves traffic step by step, and `--before-traffic COMMAND` runs a declared command with the release first |
 | `just viewer` | Run otel-desktop-viewer, which receives the hub's traces at localhost:4318 and shows them at http://localhost:8000/ |
 | `just stubs` | Regenerate the gRPC stubs from the `admin.proto` the pinned `muructl` writes out (`muructl proto export`) |
 | `just docs` | Build the documentation from nothing, with warnings as errors |

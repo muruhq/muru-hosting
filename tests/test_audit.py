@@ -91,7 +91,11 @@ def test_a_commands_secret_inputs_are_left_out_of_the_call(
     assert entry.calls == [
         {
             "call": "muru.admin.v1.Admin/RunCommand",
-            "arguments": {"name": "add-user", "inputs": {"username": "amy", "password": "***"}},
+            "arguments": {
+                "name": "add-user",
+                "inputs": {"username": "amy", "password": "***"},
+                "release": "",
+            },
         }
     ]
     assert "hunter2" not in f"{entry.detail}{entry.message}{entry.calls}"

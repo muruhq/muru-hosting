@@ -9,8 +9,8 @@ the same way (section 14.2).
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Container, Iterable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Container, Iterable, Sequence
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import cast
 
@@ -30,6 +30,7 @@ from hub.hosting.helper import HelperClient, HelperError
 from hub.hosting.models import APP, AuditEntry, Deploy, Site, SiteMembership, Token, site_name
 from hub.refusals import ActionRefused as ActionRefused
 from hub.refusals import NotPermitted as NotPermitted
+from hub.refusals import SiteUnreachable as SiteUnreachable
 from hub.tracing import observed
 
 Rule = AuditEntry.Rule
@@ -352,6 +353,8 @@ def deploy_directory(
 # What a deploy may say of where its code came from.
 
 COMMIT = re.compile(r"^[0-9a-f]{7,64}$")
+COMMAND = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+MAX_BEFORE_TRAFFIC = 10
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -367,15 +370,35 @@ def deploy_upload(
     dirty: bool | None = None,
     description: str = "",
     hold: bool = False,
+    before_traffic: Sequence[str] = (),
+    canary: Canary | None = None,
 ) -> Deploy:
     """Deploy a source archive sent to the hub, as it arrives in pieces.
 
     Whoever sends it is admitted before any of it is read. What it says of
     itself, its commit, its branch and whether its tree was clean, is taken
     as stated and kept with the release (specification section 8.1).
+
+    The release takes traffic once it is ready, unless the deploy asks
+    otherwise: with `hold` traffic stays where it is, and with `canary` it
+    moves step by step. The declared commands named in `before_traffic` run
+    with the release first, and a failure of one leaves traffic where it
+    was.
     """
 
     rule = _admit(site, actor, OPERATES, deploys=True)
+
+    if hold and canary is not None:
+        raise ActionRefused("A deploy is held or moves as a canary, not both.")
+
+    if len(before_traffic) > MAX_BEFORE_TRAFFIC or len(set(before_traffic)) != len(before_traffic):
+        raise ActionRefused(
+            f"Name at most {MAX_BEFORE_TRAFFIC} commands to run before traffic, each once."
+        )
+
+    for name in before_traffic:
+        if not COMMAND.match(name):
+            raise ActionRefused(f"{name[:40]!r} is not the name of a declared command.")
 
     if not SHA256.match(sha256):
         raise ActionRefused("Give the archive's SHA-256 as 64 hexadecimal digits.")
@@ -401,14 +424,21 @@ def deploy_upload(
         dirty=dirty,
         description=description or "Uploaded",
         hold=hold,
+        before_traffic=list(before_traffic),
+        canary=canary,
     )
+
+    asked = [f"after {', '.join(before_traffic)}"] if before_traffic else []
+    asked += ["held"] if hold else []
+    asked += [f"as a canary at {','.join(map(str, canary.steps))}%"] if canary else []
+
     _record(
         site,
         actor,
         rule,
         "deploy",
         description or f"Archive {sha256[:12]}",
-        "Queued, held." if hold else "Queued.",
+        f"Queued, {', '.join(asked)}." if asked else "Queued.",
         deploy=deploy,
     )
 
@@ -467,6 +497,8 @@ def _queue_deploy(
     description: str,
     env: dict[str, str] | None = None,
     hold: bool = False,
+    before_traffic: list[str] | None = None,
+    canary: Canary | None = None,
 ) -> Deploy:
     """Record a deploy of an archive the hub holds, and queue the job that carries it out."""
 
@@ -481,6 +513,8 @@ def _queue_deploy(
         description=description,
         env=env or {},
         hold=hold,
+        before_traffic=before_traffic or [],
+        canary=asdict(canary) if canary is not None else None,
         trace_headers=dict(wrapture.trace_headers()),
     )
 
@@ -534,6 +568,18 @@ def _record(
     )
 
 
+def _refusal(error: HelperError) -> ActionRefused:
+    """Turn a failed call to a site's helper into the refusal to raise for it.
+
+    A daemon that did not answer is told apart from one that said no, so
+    that whoever asked knows the fault is not in what they gave.
+    """
+
+    said = f"{str(error)[:1].upper()}{str(error)[1:]}."
+
+    return SiteUnreachable(said) if error.unreachable else ActionRefused(said)
+
+
 def _operate(
     site: Site,
     actor: User | None,
@@ -564,7 +610,7 @@ def _operate(
     except HelperError as error:
         _record(site, actor, rule, action, detail, str(error), succeeded=False, calls=calls)
 
-        raise ActionRefused(f"{str(error)[:1].upper()}{str(error)[1:]}.") from error
+        raise _refusal(error) from error
 
     _record(site, actor, rule, action, detail, message, calls=calls)
 
@@ -682,6 +728,31 @@ def parse_steps(text: str) -> list[int]:
     return steps
 
 
+@dataclass(frozen=True)
+class Canary:
+    """How a canary goes: each step's share of requests, its hold, and the requests it needs."""
+
+    steps: list[int]
+    hold_seconds: int
+    min_requests: int
+
+
+def canary_of(steps: str, hold_seconds: int, min_requests: int) -> Canary:
+    """Read what a canary was asked to be, or refuse with what is wrong with it."""
+
+    shares = parse_steps(steps)
+
+    if not MIN_HOLD_SECONDS <= hold_seconds <= MAX_HOLD_SECONDS:
+        raise ActionRefused(
+            f"Each step holds for between {MIN_HOLD_SECONDS} and {MAX_HOLD_SECONDS} seconds."
+        )
+
+    if not 1 <= min_requests <= 100_000:
+        raise ActionRefused("Give how many requests a step needs before it is judged.")
+
+    return Canary(shares, hold_seconds, min_requests)
+
+
 @observed(label="sites.start_rollout")
 def start_rollout(
     site: Site,
@@ -694,15 +765,7 @@ def start_rollout(
     """Start a canary: a held release takes a rising share of a site's requests, step by step."""
 
     rule = _admit(site, actor, OPERATES)
-    shares = parse_steps(steps)
-
-    if not MIN_HOLD_SECONDS <= hold_seconds <= MAX_HOLD_SECONDS:
-        raise ActionRefused(
-            f"Each step holds for between {MIN_HOLD_SECONDS} and {MAX_HOLD_SECONDS} seconds."
-        )
-
-    if not 1 <= min_requests <= 100_000:
-        raise ActionRefused("Give how many requests a step needs before it is judged.")
+    shares = canary_of(steps, hold_seconds, min_requests).steps
 
     def call(helper: HelperClient) -> str:
         rollout = helper.start_rollout(release, shares, hold_seconds, min_requests)
@@ -847,10 +910,13 @@ RUN_LINES_SHOWN = 500
 
 
 @observed(label="sites.command_run")
-def command_run(site: Site, run: int, viewer: User | None) -> CommandRun | None:
+def command_run(
+    site: Site, run: int, viewer: User | None, lines: int = RUN_LINES_SHOWN
+) -> CommandRun | None:
     """Find a run of one of a site's commands for someone who may see the site.
 
-    The answer is None when the site has no such run.
+    The answer is None when the site has no such run, and has the last
+    `lines` the run wrote.
     """
 
     _see(site, viewer)
@@ -868,9 +934,9 @@ def command_run(site: Site, run: int, viewer: User | None) -> CommandRun | None:
             if record is None or record.app != APP:
                 return None
 
-            return CommandRun(record=record, output=helper.command_output(run, RUN_LINES_SHOWN))
+            return CommandRun(record=record, output=helper.command_output(run, lines))
     except HelperError as error:
-        raise ActionRefused(str(error)) from error
+        raise _refusal(error) from error
 
 
 @dataclass(frozen=True)
@@ -938,6 +1004,82 @@ def live_site(site: Site, viewer: User | None, feed: bool = True) -> LiveSite:
         commands=commands,
         command_runs=runs,
     )
+
+
+def _ask[Asked](site: Site, viewer: User | None, call: Callable[[HelperClient], Asked]) -> Asked:
+    """Ask a site's daemon one thing for someone who may see the site, or refuse with why not."""
+
+    _see(site, viewer)
+
+    if not site.helper_address:
+        raise SiteUnreachable("The site has no helper to ask.")
+
+    try:
+        with HelperClient(site.helper_address, site.helper_token) as helper:
+            return call(helper)
+    except HelperError as error:
+        raise _refusal(error) from error
+
+
+# The most of a site's log and events one read gives.
+
+MAX_LOG_LINES = 5000
+MAX_EVENTS = 1000
+
+
+@observed(label="sites.log")
+def log_of(site: Site, viewer: User | None, lines: int = LOG_LINES_SHOWN) -> list[str]:
+    """Read the last lines of a site's serving release's log, oldest first."""
+
+    def call(helper: HelperClient) -> list[str]:
+        app = helper.app()
+
+        if app is None or not app.current_release:
+            return []
+
+        return helper.log(max(1, min(lines, MAX_LOG_LINES)))
+
+    return _ask(site, viewer, call)
+
+
+@observed(label="sites.events")
+def events_of(site: Site, viewer: User | None, newest: int = EVENTS_SHOWN) -> list[admin_pb2.Event]:
+    """Read a site's daemon's most recent events, oldest first."""
+
+    return _ask(site, viewer, lambda helper: helper.events(max(1, min(newest, MAX_EVENTS)))[::-1])
+
+
+@observed(label="sites.commands")
+def commands_of(site: Site, viewer: User | None) -> list[admin_pb2.CommandInfo]:
+    """List the commands a site's serving release declares."""
+
+    return _ask(site, viewer, lambda helper: helper.commands())
+
+
+@observed(label="sites.command_runs")
+def command_runs_of(site: Site, viewer: User | None) -> list[admin_pb2.CommandRunRecord]:
+    """List the runs of a site's commands that its daemon keeps, those under way first."""
+
+    def call(helper: HelperClient) -> list[admin_pb2.CommandRunRecord]:
+        return [record for record in helper.command_runs() if record.app == APP]
+
+    return _ask(site, viewer, call)
+
+
+@observed(label="sites.stream_of", capture="none")
+def stream_of(site: Site, viewer: User | None) -> tuple[str, str]:
+    """Say where a site's helper is and with what to ask it, for a stream of the site.
+
+    A stream is served on the worker's event loop, apart from the service
+    layer, so whoever asks is admitted here before it is handed on.
+    """
+
+    _see(site, viewer)
+
+    if not site.helper_address:
+        raise SiteUnreachable("The site has no helper to ask.")
+
+    return site.helper_address, site.helper_token
 
 
 @observed(label="sites.deploys")

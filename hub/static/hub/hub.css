@@ -146,7 +146,7 @@ h2 { margin: 2rem 0 0.75rem; font-size: 1.15rem; }
   white-space: nowrap;
 }
 
-.state-ready, .state-serving { border-color: var(--ok); color: var(--ok); }
+.state-ready, .state-serving, .state-canary { border-color: var(--ok); color: var(--ok); }
 .state-failed { border-color: var(--error); color: var(--error); }
 
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1.5rem; margin: 1rem 0; }

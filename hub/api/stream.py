@@ -5,7 +5,8 @@ worker's event loop (Muru's handoff), so following a deploy holds no WSGI
 thread. The stream is Server-Sent Events:
 
 - `deploy`, with the deploy as the API describes it, first as it stands
-  and then each time its state, its release or its message changes;
+  and then each time its state, its step, its release or its message
+  changes;
 
 - `finished`, with the deploy as it ended, after which the stream closes.
 
@@ -68,7 +69,7 @@ async def deploy_stream(scope: Scope, receive: Receive, send: Send) -> None:
         await send({"type": "http.response.body", "body": chunk, "more_body": more})
 
     async def follow() -> None:
-        seen: tuple[str, str, str] | None = None
+        seen: tuple[str, str, str, str] | None = None
         quiet = 0.0
 
         while True:
@@ -79,7 +80,7 @@ async def deploy_stream(scope: Scope, receive: Receive, send: Send) -> None:
 
                 return
 
-            now = (deploy.state, deploy.release, deploy.message)
+            now = (deploy.state, deploy.step, deploy.release, deploy.message)
 
             if now != seen:
                 seen, quiet = now, 0.0

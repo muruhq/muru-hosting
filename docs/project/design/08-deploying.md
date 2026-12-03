@@ -108,6 +108,37 @@ sequenceDiagram
 - One deploy job runs at a time for a site. A newer deploy that arrives
   while one runs waits behind it and replaces any older one waiting.
 
+### 8.3.1 What the job does so far
+
+- **How traffic moves is the deploy's own,** given with the upload: at
+  once (`switch`), not at all (`hold`), or as a canary with its steps,
+  each step's hold and the requests a step needs. A site's policy that
+  bounds that choice is not built (#61), nor is waiting for a member's
+  approval.
+
+- **A deploy that asks for more than a switch starts its release held.**
+  The job then runs each command named to run before traffic, in order,
+  with the held release (`RunCommand` naming the release, detached), and
+  waits for each to end, for at most half an hour. A command that fails,
+  or cannot be started, fails the deploy with what the daemon said, and
+  traffic stays where it was. The held release is left running (#63).
+
+- **Then traffic.** A switch is `PromoteRelease`. A canary is
+  `StartRollout`, after which the deploy has ended, as `canary`: the
+  rollout goes on in the daemon, and is followed and controlled as any
+  rollout is (section 8.4). The job does not follow it to its end.
+
+- **Each step is recorded on the deploy** before the next is taken: the
+  runs started with their ids, and what the job is doing now. A job run
+  again waits for the run it started and does not start another, and
+  leaves a canary it started as it is.
+
+- **The calls are on the audit entry** of the action that queued the
+  deploy, as its other calls are (section 5.7).
+
+Not built: the single job at a time for a site (#64), pruning by plan
+and the removal of unused sources (#25).
+
 ## 8.4 Other operations
 
 | Operation | Through |

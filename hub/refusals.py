@@ -7,3 +7,7 @@ class ActionRefused(Exception):
 
 class NotPermitted(ActionRefused):
     """An action the person has no right to take, whatever they give it."""
+
+
+class SiteUnreachable(ActionRefused):
+    """An action or a read that needs a site's daemon, which did not answer."""

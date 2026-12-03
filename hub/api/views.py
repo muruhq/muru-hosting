@@ -9,6 +9,7 @@ same place whichever way an action came.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
 from functools import wraps
 from typing import Any
@@ -23,7 +24,7 @@ from google.protobuf.json_format import MessageToDict
 
 from hub.accounts.models import User
 from hub.api import description, stream
-from hub.hosting import callers, services, tokens
+from hub.hosting import callers, live, services, tokens
 from hub.hosting.models import AuditEntry, Deploy, Site, Token
 
 View = Callable[..., HttpResponse]
@@ -52,8 +53,8 @@ def endpoint(*methods: str, deploy_token: bool = False) -> Callable[[View], View
 
     A request with no token that works is answered 401. A deploy token
     reaches only the views that say they take one. What the service layer
-    refuses is answered 403 where the caller has no right to it, and 400
-    where what it gave was wrong.
+    refuses is answered 403 where the caller has no right to it, 502 where
+    the site's daemon did not answer, and 400 where what it gave was wrong.
     """
 
     def wrap(view: View) -> View:
@@ -92,6 +93,8 @@ def endpoint(*methods: str, deploy_token: bool = False) -> Callable[[View], View
                     return refusal(404, "not-found", str(missing))
                 except services.NotPermitted as refused:
                     return refusal(403, "forbidden", str(refused))
+                except services.SiteUnreachable as refused:
+                    return refusal(502, "site-unreachable", str(refused))
                 except services.ActionRefused as refused:
                     return refusal(400, "refused", str(refused))
 
@@ -128,6 +131,14 @@ def _site(token: Token, owner: str, name: str) -> Site:
     return found
 
 
+def message(given: Any) -> dict[str, Any]:
+    """Write one of the daemon's own messages as JSON, with the admin API's field names."""
+
+    described: dict[str, Any] = MessageToDict(given, preserving_proto_field_name=True)
+
+    return described
+
+
 def _url(request: HttpRequest, name: str, *args: object) -> str:
     """Write the address of one of the hub's own pages or calls, as the caller reached the hub."""
 
@@ -160,7 +171,12 @@ def deploy_json(deploy: Deploy, request: HttpRequest | None = None) -> dict[str,
         "finished": deploy.finished_at is not None,
         "release": deploy.release,
         "message": deploy.message,
+        "step": deploy.step,
         "hold": deploy.hold,
+        "strategy": deploy.strategy,
+        "canary": deploy.canary,
+        "before_traffic": deploy.before_traffic,
+        "command_runs": deploy.command_runs,
         "sha256": deploy.sha256,
         "commit": deploy.commit,
         "ref": deploy.ref,
@@ -232,12 +248,7 @@ def site(request: HttpRequest, token: Token, owner: str, name: str) -> HttpRespo
     """
 
     found = _site(token, owner, name)
-    live = services.live_site(found, _person(token), feed=False)
-
-    def message(given: Any) -> dict[str, Any]:
-        described: dict[str, Any] = MessageToDict(given, preserving_proto_field_name=True)
-
-        return described
+    now = services.live_site(found, _person(token), feed=False)
 
     return JsonResponse(
         site_json(request, found)
@@ -246,13 +257,13 @@ def site(request: HttpRequest, token: Token, owner: str, name: str) -> HttpRespo
             if token.user is not None
             else [],
             "live": {
-                "error": live.error,
-                "muru_version": live.muru_version,
-                "current_release": live.current_release,
-                "previous_release": live.previous_release,
-                "maintenance": live.maintenance,
-                "releases": [message(release) for release in live.releases],
-                "rollout": message(live.rollout) if live.rollout is not None else None,
+                "error": now.error,
+                "muru_version": now.muru_version,
+                "current_release": now.current_release,
+                "previous_release": now.previous_release,
+                "maintenance": now.maintenance,
+                "releases": [message(release) for release in now.releases],
+                "rollout": message(now.rollout) if now.rollout is not None else None,
             },
         }
     )
@@ -273,6 +284,37 @@ def _flag(request: HttpRequest, name: str) -> bool | None:
         raise services.ActionRefused(f"Give {name} as true or false.")
 
     return None
+
+
+def _number(request: HttpRequest, name: str, default: int) -> int:
+    """Read a whole number from a request's query, or the default where it gives none."""
+
+    value = request.GET.get(name, "").strip()
+
+    if not value:
+        return default
+
+    if not value.isdecimal():
+        raise services.ActionRefused(f"Give {name} as a whole number.")
+
+    return int(value)
+
+
+def _given(request: HttpRequest) -> dict[str, Any]:
+    """Read the JSON object a request carries as its body, or an empty one where it has none."""
+
+    if not request.body:
+        return {}
+
+    try:
+        given = json.loads(request.body)
+    except ValueError:
+        raise services.ActionRefused("Give the request's body as JSON.") from None
+
+    if not isinstance(given, dict):
+        raise services.ActionRefused("Give the request's body as a JSON object.")
+
+    return given
 
 
 def _chunks(request: HttpRequest) -> Iterator[bytes]:
@@ -317,6 +359,15 @@ def deploys(request: HttpRequest, token: Token, owner: str, name: str) -> HttpRe
             f"The source archive is larger than {settings.HUB_MAX_ARCHIVE_BYTES} bytes.",
         )
 
+    # `hold` alone is the short way to ask for the strategy of that name.
+
+    strategy = request.GET.get("strategy", "").strip() or (
+        "hold" if _flag(request, "hold") else "switch"
+    )
+
+    if strategy not in {"switch", "hold", "canary"}:
+        return refusal(400, "refused", "Give strategy as switch, hold or canary.")
+
     deploy = services.deploy_upload(
         found,
         _chunks(request),
@@ -326,7 +377,15 @@ def deploys(request: HttpRequest, token: Token, owner: str, name: str) -> HttpRe
         ref=request.GET.get("ref", "").strip(),
         dirty=_flag(request, "dirty"),
         description=request.GET.get("description", "").strip(),
-        hold=bool(_flag(request, "hold")),
+        hold=strategy == "hold",
+        before_traffic=[name.strip() for name in request.GET.getlist("before_traffic")],
+        canary=services.canary_of(
+            request.GET.get("steps", "10,50"),
+            _number(request, "step_hold", 60),
+            _number(request, "min_requests", 20),
+        )
+        if strategy == "canary"
+        else None,
     )
 
     response = JsonResponse(deploy_json(deploy, request), status=202)
@@ -356,16 +415,319 @@ def deploy_stream(
     """
 
     found = services.deploy_of(_site(token, owner, name), deploy, _person(token))
+
+    return _hand_on(request, stream.deploy_stream, deploy=found.pk)
+
+
+def _hand_on(request: HttpRequest, application: Any, **state: Any) -> HttpResponse:
+    """Hand a request to an ASGI application that streams its answer (Muru's handoff).
+
+    Where the hub cannot do that the answer is 501, and the caller asks for
+    what the stream would have sent as a bounded read instead.
+    """
+
     bridge = request.META.get("muru.wsgi_to_asgi")
 
     if bridge is None:
-        return refusal(501, "cannot-stream", "This hub cannot stream; ask for the deploy instead.")
+        return refusal(501, "cannot-stream", "This hub cannot stream; ask without the stream.")
 
-    bridge.scope["state"]["deploy"] = found.pk
+    bridge.scope["state"].update(state)
 
     try:
-        bridge.handoff(stream.deploy_stream)
+        bridge.handoff(application)
     except RuntimeError:
-        return refusal(501, "cannot-stream", "This hub cannot stream; ask for the deploy instead.")
+        return refusal(501, "cannot-stream", "This hub cannot stream; ask without the stream.")
 
     return HttpResponse()
+
+
+def _said(text: str) -> JsonResponse:
+    """Answer an action that was taken with what came of it, as a page would show it."""
+
+    return JsonResponse({"message": text})
+
+
+def _live(found: Site, token: Token) -> services.LiveSite:
+    """Ask a site's daemon what it holds, and answer 502 for a daemon that does not say."""
+
+    now = services.live_site(found, _person(token), feed=False)
+
+    if now.error:
+        raise services.SiteUnreachable(now.error)
+
+    return now
+
+
+@endpoint("GET")
+def releases(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """List a site's releases, newest first, as the daemon's own messages."""
+
+    now = _live(_site(token, owner, name), token)
+
+    return JsonResponse(
+        {
+            "current_release": now.current_release,
+            "previous_release": now.previous_release,
+            "releases": [message(release) for release in now.releases],
+        }
+    )
+
+
+@endpoint("POST")
+def rollback(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Move a site's traffic back to the release that served before."""
+
+    return _said(services.roll_back(_site(token, owner, name), _person(token)))
+
+
+@endpoint("POST")
+def promote(
+    request: HttpRequest, token: Token, owner: str, name: str, release: str
+) -> HttpResponse:
+    """Move a site's traffic to one of its releases."""
+
+    return _said(services.promote(_site(token, owner, name), release, _person(token)))
+
+
+@endpoint("GET", "POST")
+def rollout(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Say how a site's latest rollout stands, or with POST start a canary of a held release.
+
+    A canary is asked for as JSON: its `release`, its `steps` as rising
+    percentages, each step's `hold_seconds` and the `min_requests` a step
+    needs before it is judged.
+    """
+
+    found = _site(token, owner, name)
+
+    if request.method == "GET":
+        latest = _live(found, token).rollout
+
+        return JsonResponse({"rollout": message(latest) if latest is not None else None})
+
+    given = _given(request)
+    steps = given.get("steps", "10,50")
+
+    said = services.start_rollout(
+        found,
+        str(given.get("release", "")),
+        ",".join(map(str, steps)) if isinstance(steps, list) else str(steps),
+        _whole(given, "hold_seconds", 60),
+        _whole(given, "min_requests", 20),
+        _person(token),
+    )
+
+    return _said(said)
+
+
+def _whole(given: dict[str, Any], name: str, default: int) -> int:
+    """Read a whole number from a JSON object, or the default where it gives none."""
+
+    value = given.get(name, default)
+
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise services.ActionRefused(f"Give {name} as a whole number.")
+
+    return value
+
+
+@endpoint("POST")
+def rollout_control(
+    request: HttpRequest, token: Token, owner: str, name: str, action: str
+) -> HttpResponse:
+    """Pause, resume, promote or abort a site's rollout."""
+
+    return _said(services.control_rollout(_site(token, owner, name), action, _person(token)))
+
+
+@endpoint("POST")
+def restart(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Restart the workers of a site's serving release, one at a time."""
+
+    return _said(services.restart(_site(token, owner, name), _person(token)))
+
+
+@endpoint("POST")
+def restart_cancel(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Stop a restart of a site's workers that is under way."""
+
+    return _said(services.cancel_restart(_site(token, owner, name), _person(token)))
+
+
+@endpoint("POST")
+def maintenance(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Turn a site's maintenance page on or off, as the JSON `on` says."""
+
+    turned = _given(request).get("on")
+
+    if not isinstance(turned, bool):
+        raise services.ActionRefused("Give on as true or false.")
+
+    return _said(services.set_maintenance(_site(token, owner, name), turned, _person(token)))
+
+
+@endpoint("GET")
+def commands(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """List the commands a site's serving release declares, as the daemon's own messages."""
+
+    declared = services.commands_of(_site(token, owner, name), _person(token))
+
+    return JsonResponse({"commands": [message(command) for command in declared]})
+
+
+def _run_urls(request: HttpRequest, owner: str, name: str, run: int) -> dict[str, str]:
+    """Say where a run of a command is asked for and where its output is followed."""
+
+    return {
+        "url": _url(request, "api-run", owner, name, run),
+        "stream": _url(request, "api-run-stream", owner, name, run),
+    }
+
+
+@endpoint("POST")
+def command_runs(
+    request: HttpRequest, token: Token, owner: str, name: str, command: str
+) -> HttpResponse:
+    """Run one of the commands a site's serving release declares.
+
+    Its inputs are given as JSON, by name, under `inputs`. The answer comes
+    once the run has started, and says where to follow it.
+    """
+
+    inputs = _given(request).get("inputs", {})
+
+    if not isinstance(inputs, dict) or not all(isinstance(value, str) for value in inputs.values()):
+        raise services.ActionRefused("Give inputs as an object of names and text values.")
+
+    run = services.run_command(_site(token, owner, name), command, inputs, _person(token))
+    response = JsonResponse({"run": run, **_run_urls(request, owner, name, run)}, status=202)
+    response["Location"] = _url(request, "api-run", owner, name, run)
+
+    return response
+
+
+@endpoint("GET")
+def runs(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """List the runs of a site's commands that its daemon keeps, those under way first."""
+
+    kept = services.command_runs_of(_site(token, owner, name), _person(token))
+
+    return JsonResponse(
+        {"runs": [message(run) | _run_urls(request, owner, name, run.run) for run in kept]}
+    )
+
+
+def _run(token: Token, owner: str, name: str, run: int, lines: int) -> services.CommandRun:
+    """Find one run of a site's command, or answer that the site has none by that id."""
+
+    found = services.command_run(_site(token, owner, name), run, _person(token), lines)
+
+    if found is None:
+        raise Http404(f"{owner}/{name} has no run {run}.")
+
+    return found
+
+
+@endpoint("GET")
+def run(request: HttpRequest, token: Token, owner: str, name: str, run: int) -> HttpResponse:
+    """Say how one run of a command stands, with the last lines it wrote."""
+
+    lines = max(0, min(_number(request, "lines", 100), services.MAX_LOG_LINES))
+    found = _run(token, owner, name, run, lines)
+
+    return JsonResponse(
+        {
+            "run": message(found.record) | _run_urls(request, owner, name, run),
+            "output": found.output if lines else [],
+        }
+    )
+
+
+@endpoint("POST")
+def run_stop(request: HttpRequest, token: Token, owner: str, name: str, run: int) -> HttpResponse:
+    """Stop a run of a site's command that is under way."""
+
+    return _said(services.stop_command_run(_site(token, owner, name), run, _person(token)))
+
+
+@endpoint("GET")
+def run_stream(request: HttpRequest, token: Token, owner: str, name: str, run: int) -> HttpResponse:
+    """Stream what a run of a command writes, until the run ends.
+
+    The events are `log-reset`, `log` for each line, the last five hundred
+    first, and `finished` once the run has ended.
+    """
+
+    # The run must be this site's before its output is sent anywhere.
+
+    _run(token, owner, name, run, 0)
+    address, secret = services.stream_of(_site(token, owner, name), _person(token))
+
+    return _hand_on(request, live.run_stream, helper_address=address, helper_token=secret, run=run)
+
+
+@endpoint("GET")
+def logs(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Read the last lines of a site's serving release's log, oldest first."""
+
+    lines = services.log_of(
+        _site(token, owner, name), _person(token), _number(request, "lines", 100)
+    )
+
+    return JsonResponse({"lines": lines})
+
+
+@endpoint("GET")
+def logs_stream(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Stream a site's serving release's log: its last lines, then each line as it is written.
+
+    Each line is a `log` event. When traffic moves to another release, the
+    stream goes on with that release's log.
+    """
+
+    address, secret = services.stream_of(_site(token, owner, name), _person(token))
+    lines = min(_number(request, "lines", 100), services.MAX_LOG_LINES)
+
+    return _hand_on(
+        request,
+        live.site_stream,
+        helper_address=address,
+        helper_token=secret,
+        feed={"events": False, "page": False, "lines": lines},
+    )
+
+
+def _event(event: Any) -> str:
+    """Write one of the daemon's events for a stream, as the admin API gives it."""
+
+    return json.dumps(message(event))
+
+
+@endpoint("GET")
+def events(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Read a site's daemon's most recent events, oldest first, as its own messages."""
+
+    recent = services.events_of(
+        _site(token, owner, name), _person(token), _number(request, "last", 30)
+    )
+
+    return JsonResponse({"events": [message(event) for event in recent]})
+
+
+@endpoint("GET")
+def events_stream(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Stream a site's daemon's events: its most recent, then each as it is recorded.
+
+    Each is an `event` event whose data is the daemon's own message as JSON.
+    """
+
+    address, secret = services.stream_of(_site(token, owner, name), _person(token))
+    last = min(_number(request, "last", 30), services.MAX_EVENTS)
+
+    return _hand_on(
+        request,
+        live.site_stream,
+        helper_address=address,
+        helper_token=secret,
+        feed={"log": False, "page": False, "last": last, "write_event": _event},
+    )

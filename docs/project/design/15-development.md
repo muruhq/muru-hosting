@@ -85,6 +85,9 @@ work on the helper and the hub.
   it (`scripts/deploy.py`): it makes a deploy token that lasts minutes,
   archives the directory, uploads it to the running hub's API and
   follows the deploy to its end, so the development path is the API's.
+  `--hold` leaves traffic where it is, `--canary 10,50` moves it step by
+  step, and `--before-traffic COMMAND` runs a declared command with the
+  release first.
   `manage.py deploy_site` deploys a directory with no hub running to
   call, through the same deploy job.
 

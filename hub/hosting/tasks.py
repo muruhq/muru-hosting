@@ -8,6 +8,7 @@ so that one run again goes on from the last finished step.
 from __future__ import annotations
 
 import json
+import time
 from typing import Any, cast
 
 import wrapture
@@ -24,6 +25,21 @@ from hub.hosting.models import APP, Deploy, Site
 RELEASE_TIMEOUT = 600.0
 
 
+# How long a command run before traffic may take, and how often the job
+# asks whether it has ended.
+
+COMMAND_TIMEOUT = 1800.0
+COMMAND_POLL = 1.0
+
+# How a deploy that worked ends, by how its traffic moves.
+
+ENDS = {
+    "switch": Deploy.State.SERVING,
+    "hold": Deploy.State.HELD,
+    "canary": Deploy.State.CANARY,
+}
+
+
 class DeployFailed(Exception):
     """A deploy that cannot go on, with the reason to record."""
 
@@ -35,7 +51,7 @@ def run_deploy(deploy_id: int) -> None:
     deploy = Deploy.objects.select_related("site", "site__owner").get(pk=deploy_id)
     site = deploy.site
 
-    if deploy.state in {Deploy.State.SERVING, Deploy.State.HELD, Deploy.State.FAILED}:
+    if deploy.state in {Deploy.State.FAILED, *ENDS.values()}:
         return
 
     # The job joins the trace that asked for the deploy, so the request, the
@@ -59,7 +75,7 @@ def run_deploy(deploy_id: int) -> None:
         except (DeployFailed, HelperError) as error:
             _finish(deploy, Deploy.State.FAILED, str(error))
         else:
-            _finish(deploy, Deploy.State.HELD if deploy.hold else Deploy.State.SERVING, "")
+            _finish(deploy, ENDS[deploy.strategy], "")
         finally:
             audit.add_calls(deploy, calls)
 
@@ -98,7 +114,7 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
     if not deploy.release:
         with wrapture.block("deploy:plan"):
             plan = helper.plan_deploy(
-                deploy.source_path, deploy.env, deploy.hold, release_metadata(deploy)
+                deploy.source_path, deploy.env, deploy.starts_held, release_metadata(deploy)
             )
 
             if plan.refusals:
@@ -112,7 +128,7 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
                 deploy.source_path,
                 deploy.env,
                 deploy.release,
-                deploy.hold,
+                deploy.starts_held,
                 release_metadata(deploy),
             )
 
@@ -121,6 +137,94 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
 
     if release.state != "ready":
         raise DeployFailed(release.message or f"The release is {release.state}.")
+
+    # The release is ready and, where the deploy asked for more than a
+    # switch, has no traffic yet. The commands it names run with it as it
+    # stands, and a failure leaves traffic where it was (specification
+    # section 8.3).
+
+    for name in deploy.before_traffic:
+        with wrapture.block("deploy:command", data={"command": name}):
+            _run_before_traffic(deploy, helper, name)
+
+    if deploy.before_traffic or deploy.canary is not None:
+        with wrapture.block("deploy:traffic", data={"strategy": deploy.strategy}):
+            _move_traffic(deploy, helper)
+
+
+def _run_before_traffic(deploy: Deploy, helper: HelperClient, name: str) -> None:
+    """Run one declared command with a deploy's held release, and wait for it to end.
+
+    The run's id is recorded as soon as there is one, so that a job run
+    again waits for the same run and does not start another.
+    """
+
+    known = next((run for run in deploy.command_runs if run["name"] == name), None)
+
+    if known is not None and known.get("ok"):
+        return
+
+    _set(deploy, state=Deploy.State.RUNNING, step=f"Running {name}")
+
+    if known is None:
+        try:
+            started = helper.run_command(name, {}, deploy.release)
+        except HelperError as error:
+            raise DeployFailed(f"{error}; traffic has not moved.") from error
+
+        known = {"name": name, "run": started}
+        _set(deploy, command_runs=[*deploy.command_runs, known])
+
+    deadline = time.monotonic() + COMMAND_TIMEOUT
+    record = helper.command_run(known["run"])
+
+    while record is not None and record.under_way and time.monotonic() < deadline:
+        time.sleep(COMMAND_POLL)
+        record = helper.command_run(known["run"])
+
+    if record is None:
+        raise DeployFailed(f"The site lost run {known['run']} of {name}; traffic has not moved.")
+
+    if record.under_way:
+        raise DeployFailed(
+            f"{name} was still running after {int(COMMAND_TIMEOUT)} seconds; traffic has not moved."
+        )
+
+    known |= {"ok": record.ok, "exit_code": record.exit_code}
+    _set(deploy, command_runs=[*deploy.command_runs])
+
+    if not record.ok:
+        said = record.message or f"it exited with {record.exit_code}"
+
+        raise DeployFailed(f"{name} failed (run {known['run']}): {said}; traffic has not moved.")
+
+
+def _move_traffic(deploy: Deploy, helper: HelperClient) -> None:
+    """Give a held release its traffic, as its deploy asked: all at once, or as a canary."""
+
+    if deploy.hold:
+        return
+
+    if deploy.canary is None:
+        _set(deploy, step="Moving traffic")
+        helper.promote(deploy.release)
+
+        return
+
+    # A job run again finds the canary it started and leaves it be.
+
+    rollout = helper.rollout()
+
+    if rollout is not None and rollout.candidate == deploy.release:
+        return
+
+    _set(deploy, step="Starting the canary")
+    helper.start_rollout(
+        deploy.release,
+        deploy.canary["steps"],
+        deploy.canary["hold_seconds"],
+        deploy.canary["min_requests"],
+    )
 
 
 def release_metadata(deploy: Deploy) -> dict[str, str]:
@@ -148,7 +252,7 @@ def site_config(site: Site) -> str:
     return f"[app.{APP}]\ndata_dir = {data_dir}\n"
 
 
-def _set(deploy: Deploy, **fields: str) -> None:
+def _set(deploy: Deploy, **fields: Any) -> None:
     """Record how far a deploy has got."""
 
     for name, value in fields.items():
@@ -161,13 +265,14 @@ def _finish(deploy: Deploy, state: Deploy.State, message: str) -> None:
     """Record how a deploy ended, and what that makes of a site still being created."""
 
     deploy.state = state
+    deploy.step = ""
     deploy.message = message
     deploy.finished_at = timezone.now()
-    deploy.save(update_fields=["state", "message", "finished_at"])
+    deploy.save(update_fields=["state", "step", "message", "finished_at"])
 
     site = deploy.site
 
-    if site.state != Site.State.CREATING or state == Deploy.State.HELD:
+    if site.state != Site.State.CREATING or state in {Deploy.State.HELD, Deploy.State.CANARY}:
         return
 
     if state == Deploy.State.SERVING:

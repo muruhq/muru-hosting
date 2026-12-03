@@ -119,7 +119,9 @@ class Deploy(models.Model):
 
     It records what was asked for, its commit and description among it,
     before there is a release to carry them, and how far its job has got,
-    so that a job run again goes on from there. The release Muru makes is
+    so that a job run again goes on from there. A deploy that runs commands
+    before traffic, or moves traffic as a canary, starts its release held
+    whether or not `hold` leaves it so. The release Muru makes is
     given the commit and description as its metadata, and the site's page
     reads them from there.
     """
@@ -130,8 +132,10 @@ class Deploy(models.Model):
         QUEUED = "queued", "Queued"
         UPLOADING = "uploading", "Uploading the source"
         DEPLOYING = "deploying", "Starting the release"
+        RUNNING = "running", "Running commands before traffic"
         SERVING = "serving", "Serving"
         HELD = "held", "Started and held"
+        CANARY = "canary", "Started as a canary"
         FAILED = "failed", "Failed"
 
     site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="deploys")
@@ -164,8 +168,26 @@ class Deploy(models.Model):
         default=False,
         help_text="Start the release and leave traffic where it is, for a preview or a canary.",
     )
+    before_traffic = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="The declared commands to run with the release before it takes traffic.",
+    )
+    canary = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="The canary traffic moves by, where it does: its steps, hold and requests.",
+    )
+    command_runs = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="The runs of the commands before traffic, as far as the job has got.",
+    )
     release = models.CharField(max_length=32, blank=True, help_text="The Muru release, such as r2.")
     state = models.CharField(max_length=16, choices=State.choices, default=State.QUEUED)
+    step = models.CharField(
+        max_length=255, blank=True, help_text="What the job is doing now, in a few words."
+    )
     message = models.TextField(blank=True)
     trace_headers = models.JSONField(
         default=dict, blank=True, help_text="The trace the deploy was asked for in."
@@ -178,6 +200,21 @@ class Deploy(models.Model):
 
     def __str__(self) -> str:
         return f"{self.site.slug} {self.release or self.source_name}"
+
+    @property
+    def strategy(self) -> str:
+        """Say how traffic moves once the release is ready: switch, hold or canary."""
+
+        if self.hold:
+            return "hold"
+
+        return "canary" if self.canary is not None else "switch"
+
+    @property
+    def starts_held(self) -> bool:
+        """Say whether the release starts without traffic, for the job to move it after."""
+
+        return self.hold or self.canary is not None or bool(self.before_traffic)
 
 
 class Token(models.Model):

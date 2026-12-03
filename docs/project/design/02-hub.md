@@ -160,7 +160,8 @@ and anything else a member writes. It is JSON over HTTPS beneath
 
 ### 2.6.1 What is built so far
 
-The calls a deploy needs, in `hub/api/`:
+The calls a deploy needs and the calls that operate a site, in
+`hub/api/`. A deploy's:
 
 | Call | Does | A deploy token may |
 | --- | --- | --- |
@@ -173,9 +174,50 @@ The calls a deploy needs, in `hub/api/`:
 | `GET /api/v1/sites/OWNER/NAME/deploys/ID` | how far a deploy has got | yes |
 | `GET /api/v1/sites/OWNER/NAME/deploys/ID/stream` | the deploy's steps as Server-Sent Events | yes |
 
+A site's, each beneath `/api/v1/sites/OWNER/NAME`, none of which a
+deploy token may call:
+
+| Call | Does |
+| --- | --- |
+| `GET /releases` | the site's releases, newest first, with the serving one and the one before it |
+| `POST /releases/RELEASE/promote` | move traffic to a release |
+| `POST /rollback` | move traffic back to the release before |
+| `GET /rollout`, `POST /rollout` | the latest rollout; start a canary of a held release, from JSON with `release`, `steps`, `hold_seconds` and `min_requests` |
+| `POST /rollout/ACTION` | `pause`, `resume`, `promote` or `abort` the rollout |
+| `POST /restart`, `POST /restart/cancel` | restart the serving release's workers one at a time, and stop that |
+| `POST /maintenance` | the maintenance page on or off, from JSON with `on` |
+| `GET /commands` | the commands the serving release declares |
+| `POST /commands/COMMAND/runs` | run one, with its `inputs` as JSON; 202 with the run's id and where to follow it |
+| `GET /runs`, `GET /runs/RUN` | the runs the daemon keeps; one run with the last `lines` it wrote |
+| `POST /runs/RUN/stop`, `GET /runs/RUN/stream` | stop a run; what it writes as Server-Sent Events until it ends |
+| `GET /logs`, `GET /logs/stream` | the last `lines` of the serving release's log; the log as Server-Sent Events |
+| `GET /events`, `GET /events/stream` | the daemon's `last` events, oldest first; its events as Server-Sent Events |
+
+- **An action answers with a sentence,** `{"message": ...}`, the one a
+  page would show for it, and is recorded in the audit log as a page's
+  is. A token made read-only is refused every one of them.
+
+- **The daemon's own messages are passed on** as protobuf's JSON gives
+  them, with the admin API's field names: a release, a rollout, a
+  command, a run, an event. A 64-bit number is therefore text, as that
+  form has it.
+
+- **A site whose daemon does not answer** is 502 with the code
+  `site-unreachable`, so that a caller can tell it from a refusal of
+  what it asked.
+
+- **The log and event streams** are the site page's feed (section 2.1)
+  asked for one half of it: `log` events for the log, going on with the
+  next release's when traffic moves, or `event` events whose data is the
+  daemon's message. A run's stream is the one its page follows.
+
 - **An upload** is a gzipped tar archive as the request's body, with its
   `sha256` in the query and, optionally, `commit`, `ref`, `dirty`,
-  `description` and `hold`. Whoever sends it is admitted before any of it
+  `description`, and how its traffic moves: `strategy` (`switch`, `hold`
+  or `canary`, with `steps`, `step_hold` and `min_requests` for a
+  canary; `hold=true` is the short form of the second) and
+  `before_traffic`, given once for each declared command to run with the
+  release before it takes traffic (section 8.3.1). Whoever sends it is admitted before any of it
   is read. It is written to the hub's data directory as it arrives and
   refused, leaving nothing, when it is not gzip, when its digest is not
   the one given, and beyond `HUB_MAX_ARCHIVE_BYTES` (100MB by default),
@@ -185,7 +227,8 @@ The calls a deploy needs, in `hub/api/`:
 
 - **Following a deploy** reads the hub's record of it, since its early
   steps are the hub's and make no event at the site: a `deploy` event
-  each time its state, release or message changes, then `finished`. The
+  each time its state, step, release or message changes, then
+  `finished`. The
   view hands the request to an ASGI application (Muru's handoff), and
   answers 501 where the hub cannot, when the caller asks for the deploy
   instead.
@@ -202,7 +245,6 @@ The calls a deploy needs, in `hub/api/`:
 - **The description** is written from a table kept beside the views,
   and a test fails when a route and the table differ.
 
-Not built: the other actions on a site (rollback, promotion, rollouts,
-restart, maintenance, commands, logs and events), the exchange of a CI
-workflow's token, and Muru's own receiving of an upload at the edge
-(#58).
+Not built: a site's settings as a deploy would use them and the site's
+own environment and secrets (#62), the exchange of a CI workflow's token
+(#13), and Muru's own receiving of an upload at the edge (#58).

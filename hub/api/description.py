@@ -23,6 +23,7 @@ class Call:
     deploy_token: bool = False
     query: dict[str, str] = field(default_factory=dict)
     body: str = ""
+    takes: dict[str, str] = field(default_factory=dict)
     answers: dict[int, str] = field(default_factory=dict)
 
 
@@ -45,6 +46,13 @@ CALLS = (
             "dirty": "Whether the source had uncommitted changes, true or false",
             "description": "What the deploy is, in a few words",
             "hold": "Start the release and leave traffic where it is, true or false",
+            "strategy": "How traffic moves once the release is ready: switch (the default), "
+            "hold or canary",
+            "before_traffic": "A declared command to run with the release before it takes "
+            "traffic; give it once for each command, in order",
+            "steps": "A canary's steps, as rising percentages such as 10,50",
+            "step_hold": "How long each step of a canary holds, in seconds",
+            "min_requests": "The requests a step of a canary needs before it is judged",
         },
         body="application/gzip",
         answers={202: "The deploy, queued", 413: "The archive is larger than the hub takes"},
@@ -57,6 +65,86 @@ CALLS = (
         deploy_token=True,
         answers={200: "A stream of deploy and finished events", 501: "This hub cannot stream"},
     ),
+    Call("GET", f"{SITE}/releases", "The site's releases, newest first, as the daemon gives them"),
+    Call(
+        "POST",
+        f"{SITE}/releases/{{release}}/promote",
+        "Move the site's traffic to one of its releases",
+    ),
+    Call("POST", f"{SITE}/rollback", "Move the site's traffic back to the release before"),
+    Call("GET", f"{SITE}/rollout", "The site's latest rollout, under way or ended"),
+    Call(
+        "POST",
+        f"{SITE}/rollout",
+        "Start a canary of a held release",
+        takes={
+            "release": "The held release to try (required)",
+            "steps": "Its steps, as rising percentages: a list, or text such as 10,50",
+            "hold_seconds": "How long each step holds",
+            "min_requests": "The requests a step needs before it is judged",
+        },
+    ),
+    Call(
+        "POST",
+        f"{SITE}/rollout/{{action}}",
+        "Pause, resume, promote or abort the site's rollout",
+    ),
+    Call("POST", f"{SITE}/restart", "Restart the serving release's workers, one at a time"),
+    Call("POST", f"{SITE}/restart/cancel", "Stop a restart that is under way"),
+    Call(
+        "POST",
+        f"{SITE}/maintenance",
+        "Turn the site's maintenance page on or off",
+        takes={"on": "true or false (required)"},
+    ),
+    Call("GET", f"{SITE}/commands", "The commands the serving release declares"),
+    Call(
+        "POST",
+        f"{SITE}/commands/{{command}}/runs",
+        "Run a declared command",
+        takes={"inputs": "The command's inputs, as an object of names and text values"},
+        answers={202: "The run's id, where to ask for it and where to follow it"},
+    ),
+    Call("GET", f"{SITE}/runs", "The runs of the site's commands that its daemon keeps"),
+    Call(
+        "GET",
+        f"{SITE}/runs/{{run}}",
+        "One run of a command, with the last lines it wrote",
+        query={"lines": "How many of its last lines to give, 100 unless said"},
+    ),
+    Call("POST", f"{SITE}/runs/{{run}}/stop", "Stop a run that is under way"),
+    Call(
+        "GET",
+        f"{SITE}/runs/{{run}}/stream",
+        "What a run writes as Server-Sent Events, until it ends",
+        answers={200: "A stream of log and finished events", 501: "This hub cannot stream"},
+    ),
+    Call(
+        "GET",
+        f"{SITE}/logs",
+        "The last lines of the serving release's log, oldest first",
+        query={"lines": "How many lines, 100 unless said"},
+    ),
+    Call(
+        "GET",
+        f"{SITE}/logs/stream",
+        "The serving release's log as Server-Sent Events, for as long as it is followed",
+        query={"lines": "How many of its last lines to send first, 100 unless said"},
+        answers={200: "A stream of log events", 501: "This hub cannot stream"},
+    ),
+    Call(
+        "GET",
+        f"{SITE}/events",
+        "The daemon's most recent events, oldest first",
+        query={"last": "How many events, 30 unless said"},
+    ),
+    Call(
+        "GET",
+        f"{SITE}/events/stream",
+        "The daemon's events as Server-Sent Events, for as long as they are followed",
+        query={"last": "How many of its most recent events to send first, 30 unless said"},
+        answers={200: "A stream of event events", 501: "This hub cannot stream"},
+    ),
 )
 
 REFUSALS = {
@@ -64,6 +152,7 @@ REFUSALS = {
     401: "No token that works was given",
     403: "The token's holder has no right to this",
     404: "There is no such thing, or none the token's holder may see",
+    502: "The site's daemon did not answer",
 }
 
 
@@ -76,7 +165,7 @@ def _operation(call: Call) -> dict[str, Any]:
             "name": name,
             "in": "path",
             "required": True,
-            "schema": {"type": "integer" if name == "deploy" else "string"},
+            "schema": {"type": "integer" if name in {"deploy", "run"} else "string"},
         }
         for name in names
     ]
@@ -107,6 +196,24 @@ def _operation(call: Call) -> dict[str, Any]:
         operation["requestBody"] = {
             "required": True,
             "content": {call.body: {"schema": {"type": "string", "format": "binary"}}},
+        }
+
+    if call.takes:
+        operation["requestBody"] = {
+            "required": any("(required)" in says for says in call.takes.values()),
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            name: {"description": says} for name, says in call.takes.items()
+                        },
+                        "required": [
+                            name for name, says in call.takes.items() if "(required)" in says
+                        ],
+                    }
+                }
+            },
         }
 
     return operation

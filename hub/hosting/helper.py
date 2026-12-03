@@ -447,12 +447,18 @@ class HelperClient:
         return list(response.commands)
 
     @observed(label="helper.run_command", category="external", capture="none")
-    def run_command(self, name: str, inputs: dict[str, str]) -> int:
-        """Start a declared command, detached from this call, and return its run's id."""
+    def run_command(self, name: str, inputs: dict[str, str], release: str = "") -> int:
+        """Start a declared command, detached from this call, and return its run's id.
+
+        It runs with the serving release, or with the release named, which
+        may be one that is held.
+        """
 
         try:
             output = self._admin.RunCommand(
-                admin_pb2.RunCommandRequest(app=APP, name=name, inputs=inputs, detach=True),
+                admin_pb2.RunCommandRequest(
+                    app=APP, release=release, name=name, inputs=inputs, detach=True
+                ),
                 metadata=self._metadata,
                 timeout=TIMEOUT,
             )
