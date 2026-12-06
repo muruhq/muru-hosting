@@ -9,7 +9,7 @@ the same way (section 14.2).
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Container, Iterable, Sequence
+from collections.abc import Callable, Container, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import cast
@@ -20,6 +20,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.urls import reverse
+from muru.uploads import Upload
 from muruhosting_stubs.muru.admin.v1 import admin_pb2
 
 from hub.accounts.entitlements import entitlements_of
@@ -357,32 +358,24 @@ MAX_BEFORE_TRAFFIC = 10
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
-@observed(label="sites.deploy_upload", capture="none")
-def deploy_upload(
+@observed(label="sites.check_upload", capture="none")
+def check_upload(
     site: Site,
-    chunks: Iterable[bytes],
     sha256: str,
     actor: User | None = None,
     *,
     commit: str = "",
     ref: str = "",
-    dirty: bool | None = None,
     description: str = "",
     hold: bool = False,
     before_traffic: Sequence[str] = (),
     canary: Canary | None = None,
-) -> Deploy:
-    """Deploy a source archive sent to the hub, as it arrives in pieces.
+) -> AuditEntry.Rule:
+    """Admit whoever would send a source archive, and check what its deploy asks for.
 
-    Whoever sends it is admitted before any of it is read. What it says of
-    itself, its commit, its branch and whether its tree was clean, is taken
-    as stated and kept with the release (specification section 8.1).
-
-    The release takes traffic once it is ready, unless the deploy asks
-    otherwise: with `hold` traffic stays where it is, and with `canary` it
-    moves step by step. The declared commands named in `before_traffic` run
-    with the release first, and a failure of one leaves traffic where it
-    was.
+    It runs before any of the archive is read: as Muru's edge asks the hub
+    first, so that a refused upload is never sent on, and again with the
+    archive. It returns the rule that admitted the sender.
     """
 
     rule = _admit(site, actor, OPERATES, deploys=True)
@@ -408,8 +401,52 @@ def deploy_upload(
     if len(ref) > 255 or len(description) > 255:
         raise ActionRefused("A branch and a description are at most 255 characters each.")
 
+    return rule
+
+
+@observed(label="sites.deploy_upload", capture="none")
+def deploy_upload(
+    site: Site,
+    upload: Upload,
+    sha256: str,
+    actor: User | None = None,
+    *,
+    commit: str = "",
+    ref: str = "",
+    dirty: bool | None = None,
+    description: str = "",
+    hold: bool = False,
+    before_traffic: Sequence[str] = (),
+    canary: Canary | None = None,
+) -> Deploy:
+    """Deploy a source archive that Muru's edge received for the request.
+
+    Whoever sent it is admitted again, and what it asks for checked again,
+    before the archive is kept. What it says of itself, its commit, its
+    branch and whether its tree was clean, is taken as stated and kept with
+    the release (specification section 8.1).
+
+    The release takes traffic once it is ready, unless the deploy asks
+    otherwise: with `hold` traffic stays where it is, and with `canary` it
+    moves step by step. The declared commands named in `before_traffic` run
+    with the release first, and a failure of one leaves traffic where it
+    was.
+    """
+
+    rule = check_upload(
+        site,
+        sha256,
+        actor,
+        commit=commit,
+        ref=ref,
+        description=description,
+        hold=hold,
+        before_traffic=before_traffic,
+        canary=canary,
+    )
+
     with wrapture.block("upload:store"):
-        archives.receive(_archive_store(), chunks, sha256, settings.HUB_MAX_ARCHIVE_BYTES)
+        archives.keep_upload(_archive_store(), upload, sha256, settings.HUB_MAX_ARCHIVE_BYTES)
 
     deploy = _queue_deploy(
         site,

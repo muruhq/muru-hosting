@@ -69,8 +69,9 @@ configure from outside, so the hub does:
 - the functions of the Kubernetes module and of the client for site
   helpers are observed with the category `external`;
 
-- the API's upload view marks checking the token, storing the archive
-  and enqueueing as `wrapture.block`s.
+- the API's upload is the actions `sites.check_upload`, for the edge's
+  precheck, and `sites.deploy_upload`, which marks keeping the archive
+  the edge received as a `wrapture.block`.
 
 Data never includes a secret, a token or a source archive's contents: the
 client for site helpers records no arguments at all.

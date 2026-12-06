@@ -1,12 +1,14 @@
 """The hub's API: reached with a token, checked as a page is, and recorded as having come by it."""
 
 import asyncio
+import contextlib
 import gzip
 import hashlib
 import io
 import json
 import tarfile
-from collections.abc import MutableMapping
+import tempfile
+from collections.abc import Iterator, MutableMapping
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +17,7 @@ import wrapture
 from django.conf import settings
 from django.test import Client
 from django.urls import get_resolver
+from muru.uploads import Upload
 from muruhosting_stubs.muru.admin.v1 import admin_pb2
 from pytest_django.fixtures import Settings
 from wrapture import Tape
@@ -31,6 +34,24 @@ Rule = AuditEntry.Rule
 
 ARCHIVE = gzip.compress(b"a source archive, as far as the hub looks", mtime=0)
 SHA256 = hashlib.sha256(ARCHIVE).hexdigest()
+
+
+@contextlib.contextmanager
+def uploaded(body: bytes) -> Iterator[Upload]:
+    """Give a body as Muru's edge would, stored as one file with its SHA-256."""
+
+    with tempfile.TemporaryFile() as spool:
+        spool.write(body)
+        spool.flush()
+
+        yield Upload(
+            {
+                "fd": spool.fileno(),
+                "ref": "1",
+                "size": len(body),
+                "digests": {"sha256": hashlib.sha256(body).hexdigest()},
+            }
+        )
 
 
 def bearer(secret: str) -> dict[str, str]:
@@ -212,7 +233,7 @@ def test_an_archive_that_is_not_what_was_described_is_refused_and_not_kept(
     assert "not the one described" in refused.json()["error"]["message"]
     assert upload(client, token, body=b"plain text").status_code == 400
     assert upload(client, token, body=b"").status_code == 400
-    assert list((tmp_path / "archives").iterdir()) == []
+    assert not (tmp_path / "archives").exists()
     assert site.deploys.count() == 1
 
 
@@ -225,22 +246,33 @@ def test_a_tar_archive_is_taken_gzipped_or_not_however_it_arrives(tmp_path: Path
         tar.addfile(member, io.BytesIO(b"app=1"))
 
     plain = buffer.getvalue()
-    sha256 = hashlib.sha256(plain).hexdigest()
+    store = tmp_path / "archives"
 
-    # As `muructl source pack` writes one, arriving a few bytes at a time.
+    # As `muructl source pack` writes one, and as the command line tool does.
 
-    pieces = [plain[at : at + 100] for at in range(0, len(plain), 100)]
-    kept = archives.receive(tmp_path, pieces, sha256, 1 << 20)
+    with uploaded(plain) as upload:
+        kept = archives.keep_upload(store, upload, hashlib.sha256(plain).hexdigest(), 1 << 20)
 
     assert kept.read_bytes() == plain
-    assert archives.receive(tmp_path, [ARCHIVE[:1], ARCHIVE[1:]], SHA256, 1 << 20).is_file()
 
-    # Text as long as a tar file's first header is still not one.
+    with uploaded(ARCHIVE) as upload:
+        assert archives.keep_upload(store, upload, SHA256, 1 << 20).is_file()
+
+    # Text as long as a tar file's first header is still not one, and an
+    # archive larger than the hub takes, which the edge would let through
+    # when its limit is higher.
 
     text = b"x" * 2000
 
-    with pytest.raises(ActionRefused, match="not a tar archive"):
-        archives.receive(tmp_path, [text], hashlib.sha256(text).hexdigest(), 1 << 20)
+    with uploaded(text) as upload, pytest.raises(ActionRefused, match="not a tar archive"):
+        archives.keep_upload(store, upload, hashlib.sha256(text).hexdigest(), 1 << 20)
+
+    with uploaded(plain) as upload, pytest.raises(ActionRefused, match="larger than 100 bytes"):
+        archives.keep_upload(store, upload, hashlib.sha256(plain).hexdigest(), 100)
+
+    assert sorted(path.name for path in store.iterdir()) == sorted(
+        f"{digest}.source" for digest in (hashlib.sha256(plain).hexdigest(), SHA256)
+    )
 
 
 def test_a_kept_archive_goes_to_a_site_as_the_plain_tar_file_inside_it(tmp_path: Path) -> None:
@@ -294,6 +326,48 @@ def test_what_a_deploy_says_of_itself_is_checked(client: Client, site: Site, tok
 
     assert unnamed.status_code == 400
     assert "SHA-256" in unnamed.json()["error"]["message"]
+
+
+def test_a_caller_the_hub_refuses_is_answered_before_the_archive_is_sent(
+    client: Client, site: Site, member: User, token: str
+) -> None:
+    read_only = tokens.make_personal(member, "reader", 30, read_only=True)[1]
+
+    def asked(secret: str, query: str = "") -> Any:
+        return client.post(
+            f"/api/v1/sites/alice/blog/deploys?sha256={SHA256}{query}",
+            content_type="application/gzip",
+            **{"muru.precheck": True, "CONTENT_LENGTH": str(len(ARCHIVE)), **bearer(secret)},  # type: ignore[arg-type]
+        )
+
+    # The edge asks with the headers alone, and goes on to read the body
+    # only on a 2xx.
+
+    assert asked(token).status_code == 200
+    assert asked(read_only).status_code == 403
+    assert asked(token, "&commit=not-a-commit").status_code == 400
+    assert asked(token, "&strategy=canary&steps=50,10").status_code == 400
+    assert asked("mhp_nothing").status_code == 401
+    assert site.deploys.count() == 1
+    assert not AuditEntry.objects.filter(action="deploy").exists()
+
+
+def test_an_archive_that_no_edge_received_is_refused(
+    client: Client, site: Site, token: str
+) -> None:
+    # As outside Muru: the body arrives with the request, and no file was
+    # stored for it.
+
+    refused = client.post(
+        f"/api/v1/sites/alice/blog/deploys?sha256={SHA256}",
+        data=ARCHIVE,
+        content_type="application/gzip",
+        **{"muru.uploads": [], **bearer(token)},  # type: ignore[arg-type]
+    )
+
+    assert refused.status_code == 400
+    assert "edge receives" in refused.json()["error"]["message"]
+    assert site.deploys.count() == 1
 
 
 def test_a_token_can_only_narrow_what_its_person_may_do(

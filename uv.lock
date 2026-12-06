@@ -554,6 +554,26 @@ wheels = [
 ]
 
 [[package]]
+name = "muru"
+version = "0.1.0a42"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0f/ac/963e88485cc93f503ad0c8e5d3cd72144db1f3141f0162b4677305984c84/muru-0.1.0a42.tar.gz", hash = "sha256:4fb64fbebde702c819b00e8aa4d456ab1647c1324b07243b6d5a7d1e278b3252", size = 320162, upload-time = "2026-12-06T10:33:34.588Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7d/ef/f2605c764a1b3f4ab9af0a5798fb4c3c8f5d7a8d7e369f41fe25dd56925b/muru-0.1.0a42-cp315-cp315-macosx_10_12_x86_64.whl", hash = "sha256:c243f27e7cb08b23c9730e53d65547e9e43fd7e66c3e29a330f87e51ee82fc96", size = 1049766, upload-time = "2026-12-06T10:33:02.287Z" },
+    { url = "https://files.pythonhosted.org/packages/80/c7/74df5c5668133c5863dfa875da3c0e18cd41aac2ee3ee1d22adc1cc30c43/muru-0.1.0a42-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:3b1ea34dbc7519014d50652bd1d1900c996eafda608115b1e54e73adbbbf03d1", size = 1011183, upload-time = "2026-12-06T10:33:03.577Z" },
+    { url = "https://files.pythonhosted.org/packages/69/65/6567f2896f11dd798963311c4bbd9fb4219a1cc0ca0b33b540ef4038e3e7/muru-0.1.0a42-cp315-cp315-manylinux_2_28_aarch64.whl", hash = "sha256:c03c5025e9c741cbb7215369b716bc6c7a361e2bd26463b34a22ab9ae49bac32", size = 1087879, upload-time = "2026-12-06T10:33:05.044Z" },
+    { url = "https://files.pythonhosted.org/packages/78/ce/04dd2dbf7f29eed5b6c3182783456dbe5bb6dd17d420c94d51bc30c9ec0d/muru-0.1.0a42-cp315-cp315-manylinux_2_28_x86_64.whl", hash = "sha256:7948378c014ef3f653532f4eede2c562c8a6306689758e31a88c16ce7507f37b", size = 1100999, upload-time = "2026-12-06T10:33:06.459Z" },
+    { url = "https://files.pythonhosted.org/packages/68/bb/c20dd432715b6e22aeb64b26f77e90c67132a2bf58e3851838f8e1960e5d/muru-0.1.0a42-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:aa0361b0f0cf8c20e5f0100614f0f673dca6abca2dd739084210eebcc39e6c4b", size = 1265611, upload-time = "2026-12-06T10:33:07.734Z" },
+    { url = "https://files.pythonhosted.org/packages/4d/0b/2398f178bcdc3f34815d42a0c7f8666f91acc1fdcdbdab08873e34a15016/muru-0.1.0a42-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:46d2f2f17d3bd03908b5d41033bf19677ac60d09cdf9b67d5e0fe7143d2fc6fe", size = 1315541, upload-time = "2026-12-06T10:33:09.086Z" },
+    { url = "https://files.pythonhosted.org/packages/0a/c5/5264ee1a27465e8e73bfd744f9870468cde4bb5e95a2f972c67f92e9935c/muru-0.1.0a42-cp315-cp315t-macosx_10_12_x86_64.whl", hash = "sha256:a01caee45c23d48ecd152dce17878eb058032657796cd2f9f2c21f229c8ea219", size = 1044937, upload-time = "2026-12-06T10:33:10.433Z" },
+    { url = "https://files.pythonhosted.org/packages/42/c8/bd51864266d920c9aabfcbc8c3adc57cdc866534de3fd49a3a7a201c0fdf/muru-0.1.0a42-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:0ec434d057cb062d91d4aabd6cf814fe22a9404cadabb83e959c148f56b7ef1b", size = 1005667, upload-time = "2026-12-06T10:33:11.813Z" },
+    { url = "https://files.pythonhosted.org/packages/51/5a/0fbeef95b0f2c3558dbb785ab0d5e6449705a59581e531efed02788fe793/muru-0.1.0a42-cp315-cp315t-manylinux_2_28_aarch64.whl", hash = "sha256:f08007b12a6f006532ce78de2c76156b3d655e366cefc69a31e7216a435da55f", size = 1081354, upload-time = "2026-12-06T10:33:13.549Z" },
+    { url = "https://files.pythonhosted.org/packages/e1/32/c6ea3d5aae13c52a39fab3b20bb2696a1c62cefcb53d453369635a0cd9e2/muru-0.1.0a42-cp315-cp315t-manylinux_2_28_x86_64.whl", hash = "sha256:c26271aff86580a1a67161b135f8a071d52b3a497189c8827911a00e2c9af7a2", size = 1096775, upload-time = "2026-12-06T10:33:14.98Z" },
+    { url = "https://files.pythonhosted.org/packages/f3/d1/60447150a572921b234e6084acab1fc2a7360d28a7c0cc1d7632183d94ad/muru-0.1.0a42-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:d759556300f88a00f997d2620a778a6bc73a8f7a63d623b0754505f3f9762b76", size = 1258838, upload-time = "2026-12-06T10:33:16.392Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/2e/00bcafe63bac4ed3347cc70d1cfba3b0bef381b2adaa4e9471d63324086f/muru-0.1.0a42-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:119a380dd82112c996f670cd1f27d854243092123180b2fa77ee755dfcf76d93", size = 1311716, upload-time = "2026-12-06T10:33:17.721Z" },
+]
+
+[[package]]
 name = "muru-hosting"
 version = "0"
 source = { virtual = "." }
@@ -575,6 +595,7 @@ dependencies = [
 dev = [
     { name = "django-stubs" },
     { name = "grpcio-tools" },
+    { name = "muru" },
     { name = "muru-hosting-helper" },
     { name = "muructl" },
     { name = "mypy" },
@@ -613,6 +634,7 @@ requires-dist = [
 dev = [
     { name = "django-stubs", specifier = ">=6.1.2" },
     { name = "grpcio-tools", specifier = ">=1.85.4" },
+    { name = "muru", specifier = "==0.1.0a42" },
     { name = "muru-hosting-helper", editable = "helper" },
     { name = "muructl", specifier = "==0.1.0a42" },
     { name = "mypy", specifier = ">=1.14" },

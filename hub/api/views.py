@@ -10,7 +10,7 @@ same place whichever way an action came.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from functools import wraps
 from typing import Any
 
@@ -21,6 +21,7 @@ from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
 from google.protobuf.json_format import MessageToDict
+from muru import uploads
 
 from hub.accounts.models import User
 from hub.api import description, stream
@@ -28,10 +29,6 @@ from hub.hosting import callers, devices, live, pruning, services, tokens
 from hub.hosting.models import AuditEntry, Deploy, Site, Token
 
 View = Callable[..., HttpResponse]
-
-# How much of an upload is read at a time.
-
-CHUNK = 64 * 1024
 
 
 def refusal(status: int, code: str, message: str) -> JsonResponse:
@@ -397,19 +394,14 @@ def _given(request: HttpRequest) -> dict[str, Any]:
     return given
 
 
-def _chunks(request: HttpRequest) -> Iterator[bytes]:
-    """Read a request's body a piece at a time, so that an upload is never held whole."""
-
-    while chunk := request.read(CHUNK):
-        yield chunk
-
-
 @endpoint("GET", "POST", deploy_token=True)
 def deploys(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
     """List a site's newest deploys, or with POST deploy the source archive in the body.
 
     The archive is a tar file, gzipped or not, sent as the request's body with its
-    SHA-256 and what it says of itself in the query. The answer comes once
+    SHA-256 and what it says of itself in the query. Muru's edge receives
+    the body, having asked this view first with the request's headers
+    alone, and the view keeps the file it stored. The answer comes once
     the archive is kept and the deploy is queued, and says where to follow
     it.
     """
@@ -425,10 +417,7 @@ def deploys(request: HttpRequest, token: Token, owner: str, name: str) -> HttpRe
         return JsonResponse({"deploys": [deploy_json(deploy, request) for deploy in listed]})
 
     # An archive that says it is too large is refused before any of it is
-    # read. One that does not say is cut off at the limit as it arrives.
-    # The body is read here, in this thread, because an application under
-    # `muructl serve` cannot have the edge receive it (muruhq/muru#1151;
-    # #58 here).
+    # read.
 
     length = request.headers.get("Content-Length", "")
 
@@ -448,24 +437,42 @@ def deploys(request: HttpRequest, token: Token, owner: str, name: str) -> HttpRe
     if strategy not in {"switch", "hold", "canary"}:
         return refusal(400, "refused", "Give strategy as switch, hold or canary.")
 
-    deploy = services.deploy_upload(
-        found,
-        _chunks(request),
-        request.GET.get("sha256", "").strip().lower(),
-        _person(token),
-        commit=request.GET.get("commit", "").strip().lower(),
-        ref=request.GET.get("ref", "").strip(),
-        dirty=_flag(request, "dirty"),
-        description=request.GET.get("description", "").strip(),
-        hold=strategy == "hold",
-        before_traffic=[name.strip() for name in request.GET.getlist("before_traffic")],
-        canary=services.canary_of(
+    sha256 = request.GET.get("sha256", "").strip().lower()
+    asked: dict[str, Any] = {
+        "commit": request.GET.get("commit", "").strip().lower(),
+        "ref": request.GET.get("ref", "").strip(),
+        "description": request.GET.get("description", "").strip(),
+        "hold": strategy == "hold",
+        "before_traffic": [name.strip() for name in request.GET.getlist("before_traffic")],
+        "canary": services.canary_of(
             request.GET.get("steps", "10,50"),
             _number(request, "step_hold", 60),
             _number(request, "min_requests", 20),
         )
         if strategy == "canary"
         else None,
+    }
+
+    # The edge asks first, with the headers alone: an answer of 200 lets it
+    # read the body, and a refusal is the caller's answer, with nothing of
+    # the archive read.
+
+    if uploads.is_precheck(request.META):
+        services.check_upload(found, sha256, _person(token), **asked)
+
+        return HttpResponse(status=200)
+
+    received = uploads.files(request.META)
+
+    if len(received) != 1:
+        return refusal(
+            400,
+            "refused",
+            "Send the source archive as the request's body, which this hub's edge receives.",
+        )
+
+    deploy = services.deploy_upload(
+        found, received[0], sha256, _person(token), dirty=_flag(request, "dirty"), **asked
     )
 
     response = JsonResponse(deploy_json(deploy, request), status=202)

@@ -138,10 +138,12 @@ and anything else a member writes. It is JSON over HTTPS beneath
   - the exchange of a CI workflow's OIDC token for a deploy token
     (section 8.5).
 
-- **An upload is a plain request body,** streamed to the hub's data
-  directory and never held in memory, with its SHA-256 given and
-  checked. A size limit is a setting, and an archive already held is not
-  stored twice.
+- **An upload is a plain request body,** which Muru's edge receives
+  and stores before the hub sees the request, so that no thread of the
+  hub's waits while a large archive arrives. The edge asks the hub first
+  with the headers alone, and a caller the hub refuses sends nothing.
+  The SHA-256 is given and checked, a size limit is a setting, and an
+  archive already held is not stored twice.
 
 - **Streams are Server-Sent Events,** served through Muru's handoff as
   the pages' are (section 2.1), so following a deploy holds no WSGI
@@ -220,16 +222,32 @@ deploy token may call:
   or `canary`, with `steps`, `step_hold` and `min_requests` for a
   canary; `hold=true` is the short form of the second) and
   `before_traffic`, given once for each declared command to run with the
-  release before it takes traffic (section 8.3.1). Whoever sends it is admitted before any of it
-  is read. It is written to the hub's data directory as it arrives and
-  refused, leaving nothing, when it is neither form, when its digest is not
-  the one given, and beyond `HUB_MAX_ARCHIVE_BYTES` (100MB by default),
-  which is answered 413. One that came gzipped goes to the site as the
-  tar file inside it, since the daemon takes a plain tar file (section
-  8.1). The hub's `[tool.muru]` table raises Muru's own
-  limit on a request's body to the same size, and its deadline for an
-  answer to five minutes, so that a large archive on a slow link
-  arrives. The answer is 202 with the
+  release before it takes traffic (section 8.3.1).
+
+  A `[[tool.muru.requests]]` rule in the hub's project has Muru's edge
+  receive the body of a `POST` to the path, with `upload = "raw"`,
+  `precheck = true` and `hash = ["sha256"]`. The edge sends the view the
+  request's headers alone first (`muru.uploads.is_precheck`), and the
+  view admits the caller and checks everything the query asks for: a
+  refusal is the caller's answer and the body is never read, and an
+  answer of 200 lets the edge read it. A body with a `Content-Length`
+  beyond `HUB_MAX_ARCHIVE_BYTES` (100MB by default) is answered 413 then
+  too. The edge stores the body as one file with its SHA-256 and sends
+  the request again with the file (`muru.uploads.files`), and the view
+  admits the caller again and keeps the file in the hub's data
+  directory, linked into place where it can be. It is refused, leaving
+  nothing, when it is neither form, when its digest is not the one
+  given, and beyond the limit. A request without the file, as when the
+  hub runs without Muru, is refused. One that came gzipped goes to the
+  site as the tar file inside it, since the daemon takes a plain tar
+  file (section 8.1).
+
+  The rule raises Muru's limit on the body for this path alone, to
+  100MB, the default of the hub's own limit, and every other path keeps
+  Muru's default. A larger `HUB_MAX_ARCHIVE_BYTES` needs the rule raised
+  with it, and Muru's cap on what a request may ask for. The
+  request's deadline starts once the body has arrived, so a large
+  archive on a slow link needs no longer one. The answer is 202 with the
   deploy, where to ask for it and where to follow it.
 
 - **Following a deploy** reads the hub's record of it, since its early
@@ -254,4 +272,4 @@ deploy token may call:
 
 Not built: a site's settings as a deploy would use them and the site's
 own environment and secrets (#62), the exchange of a CI workflow's token
-(#13), and Muru's own receiving of an upload at the edge (#58).
+(#13).

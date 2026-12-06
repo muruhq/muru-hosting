@@ -24,6 +24,7 @@ Muru closes it. The pinned Muru release is 0.1.0a42.
 | [muruhq/muru#1146](https://github.com/muruhq/muru/issues/1146) | `muructl project show --json` and `muructl check --json`, with no daemon (in 0.1.0a40) | the tool reading and checking a project before an upload (section 16.5) |
 | [muruhq/muru#1147](https://github.com/muruhq/muru/issues/1147) | `muructl source pack`: a project's source as a reproducible tar file, with its digest and git state (in 0.1.0a40) | the archive the tool uploads (section 16.5) |
 | [muruhq/muru#865](https://github.com/muruhq/muru/issues/865) | `StoreSource`: the daemon stores a source archive, deploys it by its digest and removes it with the last release made from it (in 0.1.0a42) | a release's code reaching the site (section 8.1) |
+| [muruhq/muru#1151](https://github.com/muruhq/muru/issues/1151), [muruhq/muru#1154](https://github.com/muruhq/muru/issues/1154) | an application's own request settings for some of its paths, `[[tool.muru.requests]]`, an upload received by the edge among them, under `muructl run`, `muructl serve` and the daemon (in 0.1.0a41) | the API's upload of a source archive (section 2.6.1) |
 | [muruhq/muru#1157](https://github.com/muruhq/muru/issues/1157) | `keep_releases`: the daemon removes an application's older releases itself as a release takes the traffic (in 0.1.0a42) | a site's old releases (section 8.6) |
 | [muruhq/muru#146](https://github.com/muruhq/muru/issues/146) | the admin API over TCP with tokens and roles | stage 1: replaces the helper's proxy |
 | [muruhq/muru#148](https://github.com/muruhq/muru/issues/148) | the controller split from where the processes run | stage 1: the supervisor in the site's container |
@@ -146,16 +147,12 @@ their numbers are kept, since issues here name them.
     [muruhq/muru#1147](https://github.com/muruhq/muru/issues/1147)).
 
 19. **An application under `muructl serve` or `muructl run` cannot have
-    the edge receive its uploads,** since upload routes exist only under
-    the daemon
-    ([muruhq/muru#1151](https://github.com/muruhq/muru/issues/1151)).
-    The hub's API reads a source archive from the request's body itself,
-    and raises the limit on a body and the deadline for every path to
-    let it through (section 2.6.1; #58 here).
-    [muruhq/muru#1154](https://github.com/muruhq/muru/issues/1154)
-    widens it: one table in the project for the request settings of
-    some of an application's paths, of which the upload is the first
-    use. Both are in 0.1.0a41, which the hub does not use yet.
+    the edge receive its uploads.** Closed in 0.1.0a41: a
+    `[[tool.muru.requests]]` rule in the hub's project has the edge
+    receive a source archive sent to the API, asking the hub first, and
+    raises the limit on a body for that path alone (section 2.6.1,
+    [muruhq/muru#1151](https://github.com/muruhq/muru/issues/1151),
+    [muruhq/muru#1154](https://github.com/muruhq/muru/issues/1154)).
 
 20. **A node's limits on a request are defaults a release can exceed,**
     since Muru takes a release's own body limit and timeouts ahead of

@@ -31,6 +31,10 @@ dev = [
     "types-docutils>=0.21",
     # The Muru release the stubs, the MCP server and the skill come from.
     "muructl==0.1.0a42",
+    # Muru's runtime library, which muructl provides to the hub when it runs
+    # it, so that the tests and the type check import the same release. It
+    # moves with the muructl pin.
+    "muru==0.1.0a42",
     "pytest>=9.2.0",
     "pytest-django>=4.14.0",
     "django-stubs>=6.1.2",
@@ -60,18 +64,6 @@ entrypoint = "hub.wsgi:application"
 # loop, which is how a site's page is streamed its log and events without
 # holding a thread (specification section 2.1).
 handoff = "asgi"
-
-# A source archive is uploaded to the hub's API as a request body
-# (specification section 2.6), which Muru's default limit of 10MB would
-# refuse at the edge. The hub's own limit, HUB_MAX_ARCHIVE_BYTES, is the
-# same size by default and is what a caller is told of. The limit is
-# raised for every path only because a project under `muructl serve` has
-# no upload routes to raise it for one (muruhq/muru#1151; #58 here). The
-# deadline is Muru's earlier default of five minutes, where its default is
-# now one minute, so that a large archive on a slow link still arrives
-# before the hub must answer.
-max_body_size = "100MB"
-timeouts = { request_deadline = "5m" }
 
 # Deferred imports, through unwrapt: a module names the imports to defer in
 # its own `__lazy_modules__`, and a `[tool.unwrapt.lazy_modules]` table in
@@ -123,6 +115,23 @@ description = "Apply the hub's database migrations"
 run = ["python", "manage.py", "migrate", "--noinput"]
 timeout = "30m"
 exclusive = true
+
+# A source archive is uploaded to the hub's API as a request body
+# (specification section 2.6.1). Muru's edge receives it and stores it with
+# its SHA-256, having asked the view first with the headers alone, so that
+# a caller the hub refuses sends nothing and no thread of the hub's waits
+# while a large archive arrives. The body may be as large as the default
+# of the hub's own limit, HUB_MAX_ARCHIVE_BYTES, which is raised here with
+# it. The request's deadline starts once the body has arrived.
+
+[[tool.muru.requests]]
+paths = ["/api/v1/sites/*/*/deploys"]
+exact = true
+match = { method = ["POST"] }
+upload = "raw"
+precheck = true
+hash = ["sha256"]
+max_body_size = "100MB"
 
 [tool.uv]
 package = false

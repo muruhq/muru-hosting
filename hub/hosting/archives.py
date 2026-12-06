@@ -11,13 +11,13 @@ from __future__ import annotations
 import gzip
 import hashlib
 import io
-import os
 import subprocess
 import tarfile
-import tempfile
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+
+from muru.uploads import Upload
 
 from hub.refusals import ActionRefused
 
@@ -103,60 +103,39 @@ def _is_archive(head: bytes) -> bool:
     return head.startswith(GZIP_MAGIC) or head[TAR_MAGIC_AT:HEAD] == TAR_MAGIC
 
 
-def receive(store: Path, chunks: Iterable[bytes], sha256: str, limit: int) -> Path:
-    """Keep an archive that arrives in pieces, and say where, or refuse it.
+def keep_upload(store: Path, upload: Upload, sha256: str, limit: int) -> Path:
+    """Keep an archive that Muru's edge received for a request, and say where, or refuse it.
 
     It is a tar file, as `muructl source pack` writes one, or a gzipped tar
-    file. It is written to the store as it comes and never held whole in
-    memory. One longer than `limit` bytes, one that is neither form, and
-    one whose digest is not the one its sender gave, are refused and leave
-    nothing behind. An archive the store already holds is not written
-    twice.
+    file. The edge stored it and computed its digest as it arrived, so the
+    hub reads no more than its first bytes. One longer than `limit` bytes,
+    one that is neither form, and one whose digest is not the one its
+    sender gave, are refused, and the edge removes the file when the
+    request ends. An archive the store already holds is replaced by the
+    same bytes.
     """
 
+    if upload.size == 0:
+        raise ActionRefused("No source archive was sent.")
+
+    if upload.size > limit:
+        raise ActionRefused(f"The source archive is larger than {limit} bytes.")
+
+    with upload.open() as file:
+        head = file.read(HEAD)
+
+    if not _is_archive(head):
+        raise ActionRefused(NOT_AN_ARCHIVE)
+
+    if upload.sha256 != sha256:
+        raise ActionRefused(
+            "The source archive is not the one described: its SHA-256 is "
+            f"{upload.sha256}, not {sha256}."
+        )
+
     store.mkdir(parents=True, exist_ok=True)
-    digest, size = hashlib.sha256(), 0
-    head, looked = b"", False
-    descriptor, name = tempfile.mkstemp(dir=store, suffix=".part")
-    partial = Path(name)
-
-    try:
-        with os.fdopen(descriptor, "wb") as file:
-            for chunk in chunks:
-                # What it is shows in its first bytes, which may come in
-                # more than one piece.
-
-                if not looked:
-                    head += chunk[: HEAD - len(head)]
-                    looked = len(head) == HEAD
-
-                    if looked and not _is_archive(head):
-                        raise ActionRefused(NOT_AN_ARCHIVE)
-
-                size += len(chunk)
-
-                if size > limit:
-                    raise ActionRefused(f"The source archive is larger than {limit} bytes.")
-
-                digest.update(chunk)
-                file.write(chunk)
-
-        if size == 0:
-            raise ActionRefused("No source archive was sent.")
-
-        if not looked and not _is_archive(head):
-            raise ActionRefused(NOT_AN_ARCHIVE)
-
-        if digest.hexdigest() != sha256:
-            raise ActionRefused(
-                "The source archive is not the one described: its SHA-256 is "
-                f"{digest.hexdigest()}, not {sha256}."
-            )
-
-        path = path_of(store, sha256)
-        partial.replace(path)
-    finally:
-        partial.unlink(missing_ok=True)
+    path = path_of(store, sha256)
+    upload.save(path, overwrite=True)
 
     return path
 

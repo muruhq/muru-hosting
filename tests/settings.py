@@ -17,3 +17,9 @@ from hub.settings import *  # noqa: E402, F403
 # Jobs run where they are queued, so a test sees a job's outcome at once.
 
 TASKS = {"default": {"BACKEND": "django.tasks.backends.immediate.ImmediateBackend"}}
+
+# Muru's edge receives a source archive sent to the API before the view
+# sees it. Neither the test client nor Django's live server has one, so a
+# stand-in plays it, outermost.
+
+MIDDLEWARE = ["tests.edge.Edge", *MIDDLEWARE]  # noqa: F405
