@@ -72,6 +72,10 @@ A ConfigMap holds the daemon's file:
 
 - the shutdown budget;
 
+- `keep_releases` in the `[daemon]` table, the number of releases the
+  daemon keeps beside the one that serves and the one a rollback
+  restores (section 8.6);
+
 The file is written from `deploy/site/muru.toml`, which a site on a laptop
 uses too (section 15.3).
 

@@ -66,8 +66,7 @@ work on the helper and the hub.
   (required unless `HUB_DEBUG` is on), `HUB_ALLOWED_HOSTS`, `HUB_SIGN_IN`
   (`local` unless it says otherwise), `HUB_ADMIN_SITE`,
   `HUB_DEPLOY_FROM_DISK`, `HUB_MAX_ARCHIVE_BYTES` (the largest source
-  archive the API takes), `HUB_KEEP_RELEASES` (how many releases a
-  deploy that serves leaves, section 8.6), the entitlements' defaults
+  archive the API takes), the entitlements' defaults
   (section 5.3.1) and
   `DATABASE_URL`. The `just` recipes give a development run `HUB_DEBUG=1`,
   `HUB_ADMIN_SITE=1` and `HUB_DEPLOY_FROM_DISK=1`.

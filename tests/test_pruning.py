@@ -7,7 +7,6 @@ import pytest
 from django.test import Client
 from muruhosting_stubs.muru.admin.v1 import admin_pb2
 from muruhosting_stubs.muruhosting.site.v1 import sources_pb2
-from pytest_django.fixtures import Settings
 from wrapture import Tape
 
 from hub.accounts.models import User
@@ -177,13 +176,12 @@ def test_releases_are_pruned_through_the_api_and_from_the_sites_page(
     assert AuditEntry.objects.filter(action="prune-releases").count() == 2
 
 
-def test_a_deploy_that_serves_prunes_what_the_hub_does_not_keep(
+def test_a_deploy_leaves_releases_to_the_daemon_and_removes_the_sources_none_is_left_from(
     client: Client,
     site: Site,
     member: User,
     old_releases: HelperClient,
     tape: Tape,
-    settings: Settings,
     django_capture_on_commit_callbacks: Any,
 ) -> None:
     secret = tokens.make_personal(member, "laptop", 30)[1]
@@ -191,36 +189,32 @@ def test_a_deploy_that_serves_prunes_what_the_hub_does_not_keep(
     old_releases.wait_release.returns(  # type: ignore[attr-defined]
         admin_pb2.Release(id="r5", state="ready", serving=True)
     )
-    settings.HUB_KEEP_RELEASES = 2
 
-    with django_capture_on_commit_callbacks(execute=True):
-        made = upload(client, secret).json()
+    # The daemon has removed r1 and r2 by itself, so the hello source is
+    # left from no release, and the deploy removes it without a prune.
 
-    assert Deploy.objects.get(pk=made["id"]).state == Deploy.State.SERVING
-    tape.where(label="HelperClient.prune_releases").with_args(keep=2, dry_run=False).assert_once()
-    tape.where(label="HelperClient.remove_source").with_args(name="hello").assert_once()
-
-    # A held release serves nothing yet, so nothing is pruned for it, and a
-    # prune that fails does not fail the deploy that asked for it.
-
-    with django_capture_on_commit_callbacks(execute=True):
-        upload(client, secret, "&hold=1")
-
-    tape.where(label="HelperClient.prune_releases").assert_once()
-
-    old_releases.prune_releases.raises(  # type: ignore[attr-defined]
-        HelperError("removing old releases", Unreachable())
+    old_releases.releases.returns(  # type: ignore[attr-defined]
+        [
+            admin_pb2.Release(id="r5", source="/srv/site/sources/shop-3", serving=True),
+            admin_pb2.Release(id="r4", source="/srv/site/sources/shop-3"),
+            admin_pb2.Release(id="r3", source="/srv/site/sources/shop-2"),
+        ]
     )
 
     with django_capture_on_commit_callbacks(execute=True):
         made = upload(client, secret).json()
 
     assert Deploy.objects.get(pk=made["id"]).state == Deploy.State.SERVING
+    tape.where(label="HelperClient.prune_releases").assert_never()
+    tape.where(label="HelperClient.remove_source").with_args(name="hello").assert_once()
 
-    settings.HUB_KEEP_RELEASES = 0
-    old_releases.prune_releases.returns(admin_pb2.RemoveReleasesResponse())  # type: ignore[attr-defined]
+    # A source that cannot be removed does not fail the deploy that found it.
+
+    old_releases.remove_source.raises(  # type: ignore[attr-defined]
+        HelperError("removing a source", Unreachable())
+    )
 
     with django_capture_on_commit_callbacks(execute=True):
-        upload(client, secret)
+        made = upload(client, secret).json()
 
-    assert tape.where(label="HelperClient.prune_releases").count == 2
+    assert Deploy.objects.get(pk=made["id"]).state == Deploy.State.SERVING

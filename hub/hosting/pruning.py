@@ -2,14 +2,16 @@
 
 A release is the daemon's: its record, environment, bytecode and logs go
 with `PruneReleases`, which never takes the release that serves, the one a
-rollback restores, or one that is running or in a rollout. Its source is
-the helper's, an unpacked directory beneath the site's own, and is removed
-once no release the daemon still has was made from it (specification
-section 8.6).
+rollback restores, or one that is running or in a rollout. The site's
+daemon also prunes by itself to its `keep_releases` each time a release
+takes the traffic. A source is the helper's, an unpacked directory beneath
+the site's own, and is removed once no release the daemon still has was
+made from it (specification section 8.6).
 """
 
 from __future__ import annotations
 
+from collections.abc import Set
 from dataclasses import dataclass, field
 
 from hub.hosting.helper import HelperClient
@@ -78,8 +80,7 @@ def prune(helper: HelperClient, keep: int, dry_run: bool = False) -> Pruned:
 
     report = helper.prune_releases(keep, dry_run)
     gone = {release.id for release in report.removed if not release.error}
-    remaining = {release.source for release in helper.releases() if release.id not in gone}
-    unused = [source.name for source in helper.sources() if source.path not in remaining]
+    unused = _unused_sources(helper, gone)
 
     if not dry_run:
         for name in unused:
@@ -94,6 +95,29 @@ def prune(helper: HelperClient, keep: int, dry_run: bool = False) -> Pruned:
         sources=unused,
         freed=report.freed,
     )
+
+
+def remove_unused_sources(helper: HelperClient) -> list[str]:
+    """Remove the sources no release of the site is left from, and name them.
+
+    The daemon prunes its releases itself, and the sources of those it
+    removed are left to the hub, since they are the helper's.
+    """
+
+    unused = _unused_sources(helper)
+
+    for name in unused:
+        helper.remove_source(name)
+
+    return unused
+
+
+def _unused_sources(helper: HelperClient, gone: Set[str] = frozenset()) -> list[str]:
+    """Name the sources that no release the daemon has, beyond those in `gone`, was made from."""
+
+    remaining = {release.source for release in helper.releases() if release.id not in gone}
+
+    return [source.name for source in helper.sources() if source.path not in remaining]
 
 
 def _number(release: str) -> tuple[int, str]:

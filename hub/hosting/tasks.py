@@ -237,17 +237,17 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
         with wrapture.block("deploy:traffic", data={"strategy": deploy.strategy}):
             _move_traffic(deploy, helper)
 
-    # With the new release serving, the releases beyond those the hub keeps
-    # go, and their sources. A prune that fails is not the deploy's failure.
-    # The hub does this only until the daemon keeps a set number of
-    # releases itself (muruhq/muru#1157; #74 in this repository).
+    # The site's daemon removes the releases beyond its `keep_releases` as a
+    # release takes the traffic (specification section 8.6). Their sources
+    # are the helper's, so those no release is left from go here, and those
+    # of releases the daemon removes later go with the next deploy. Failing
+    # to remove one is not the deploy's failure.
 
-    if deploy.strategy == "switch" and settings.HUB_KEEP_RELEASES:
-        with wrapture.block("deploy:prune", data={"keep": settings.HUB_KEEP_RELEASES}):
-            try:
-                pruning.prune(helper, settings.HUB_KEEP_RELEASES)
-            except HelperError:
-                pass
+    with wrapture.block("deploy:sources"):
+        try:
+            pruning.remove_unused_sources(helper)
+        except HelperError:
+            pass
 
 
 def _run_before_traffic(deploy: Deploy, helper: HelperClient, name: str) -> None:

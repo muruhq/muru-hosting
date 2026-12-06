@@ -4,5 +4,13 @@
 # application (its data directory, its hosts and routes) is not here: the
 # hub applies it through the admin API when it creates the site.
 
+# How many releases the site keeps beside the one that serves and the one a
+# rollback restores. The daemon removes the older ones each time a release
+# takes all the traffic, however it was deployed (specification section
+# 8.6), so a site inside a storage limit does not fill.
+
+[daemon]
+keep_releases = 5
+
 [[listener]]
 address = "{listen}"

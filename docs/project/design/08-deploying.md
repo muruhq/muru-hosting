@@ -80,7 +80,8 @@ sequenceDiagram
     Jobs->>Hub: wait for a member to approve
   end
   Hub-->>Tool: each step, then serving or failed
-  Jobs->>H: PruneReleases by plan, RemoveSource for sources no release uses
+  D->>D: remove the releases beyond keep_releases
+  Jobs->>H: RemoveSource for sources no release uses
 ```
 
 - The upload is answered once the archive is stored and the job is
@@ -224,32 +225,33 @@ Every deploy leaves a release on the site: the daemon's record of it, its
 environment, bytecode and log, and the helper's unpacked copy of its
 source. Removing them is a prune.
 
-- **The daemon decides which releases go.** The hub calls
-  `PruneReleases` with how many of the newest to keep. The daemon never
-  takes the release that serves, the one a rollback restores, or one
-  that is running or in a rollout, and keeps that many of the newest
-  that have not failed beside them.
+- **The daemon decides which releases go.** A prune keeps a number of
+  the newest releases that have not failed. The daemon never takes the
+  release that serves, the one a rollback restores, or one that is
+  running or in a rollout, and keeps the number asked for beside them.
 
-- **A source goes when no release is left from it.** After the releases
-  are removed the hub lists the releases the daemon still has and the
-  sources the helper keeps (`ListSources`), and removes each source
-  whose directory no remaining release names (`RemoveSource`). Two
+- **The site's daemon prunes by itself.** Its configuration sets
+  `keep_releases` (5, in `deploy/site/muru.toml`, section 3.2), and each
+  time a release takes all the traffic the daemon removes the releases
+  beyond it, with their logs and the logs left by releases already
+  gone, however the release was deployed. A site inside a storage limit
+  does not fill, and the hub asks for nothing.
+
+- **A source goes when no release is left from it.** The hub lists the
+  releases the daemon still has and the sources the helper keeps
+  (`ListSources`), and removes each source whose directory no remaining
+  release names (`RemoveSource`). It does so at the end of each deploy,
+  for the releases the daemon has removed by then, and after a prune by
+  hand. A source that cannot be removed does not fail the deploy. Two
   deploys of the same archive share a source, which stays while either
   release does.
 
-- **A deploy that serves prunes.** Once a deploy has moved traffic to
-  its release, its job prunes to `HUB_KEEP_RELEASES` (5 by default; 0
-  for never), so a site inside a storage limit does not fill. The calls
-  are on the deploy's audit entry. A prune that fails does not fail the
-  deploy. A deploy that holds its release or starts a canary prunes
-  nothing, since its release does not serve yet.
-
 - **By hand it is the owner's and an admin's,** from the site's page,
-  the API and the command line tool, with the number to keep (3 where
-  none is given, 100 at most). It is refused while a deploy is at work
-  on the site, and is in the audit log with what went. A dry run
-  changes nothing, records nothing and says what would go.
+  the API and the command line tool, with `PruneReleases` and the
+  number to keep (3 where none is given, 100 at most). It is refused
+  while a deploy is at work on the site, and is in the audit log with
+  what went. A dry run changes nothing, records nothing and says what
+  would go.
 
 - **What is not removed:** the hub's own copy of each uploaded archive
-  (#25), the rows of the deploys (#73), and the daemon's log archives of
-  releases that are gone.
+  (#25) and the rows of the deploys (#73).

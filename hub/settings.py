@@ -100,12 +100,6 @@ HUB_DEPLOY_FROM_DISK = _flag("HUB_DEPLOY_FROM_DISK")
 
 HUB_MAX_ARCHIVE_BYTES = _number("HUB_MAX_ARCHIVE_BYTES", 100 * 1024 * 1024)
 
-# How many of a site's newest releases are kept, beside the one that
-# serves and the one a rollback restores, when a deploy that serves prunes
-# the rest (section 8.6). 0 leaves every release until someone prunes.
-
-HUB_KEEP_RELEASES = _number("HUB_KEEP_RELEASES", 5)
-
 # What an account may have until its group or an admin says otherwise
 # (section 5.3). The names are those of the fields that override them.
 

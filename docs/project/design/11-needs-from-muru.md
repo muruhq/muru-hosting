@@ -23,6 +23,7 @@ Muru closes it. The pinned Muru release is 0.1.0a42.
 | [muruhq/muru#1145](https://github.com/muruhq/muru/issues/1145) | external commands: `muructl NAME` runs `muructl-NAME`, told which `muructl` ran it, and a place for such a command's settings (in 0.1.0a40) | the command line tool as `muructl hosting` (section 16.2) |
 | [muruhq/muru#1146](https://github.com/muruhq/muru/issues/1146) | `muructl project show --json` and `muructl check --json`, with no daemon (in 0.1.0a40) | the tool reading and checking a project before an upload (section 16.5) |
 | [muruhq/muru#1147](https://github.com/muruhq/muru/issues/1147) | `muructl source pack`: a project's source as a reproducible tar file, with its digest and git state (in 0.1.0a40) | the archive the tool uploads (section 16.5) |
+| [muruhq/muru#1157](https://github.com/muruhq/muru/issues/1157) | `keep_releases`: the daemon removes an application's older releases itself as a release takes the traffic (in 0.1.0a42) | a site's old releases (section 8.6) |
 | [muruhq/muru#146](https://github.com/muruhq/muru/issues/146) | the admin API over TCP with tokens and roles | stage 1: replaces the helper's proxy |
 | [muruhq/muru#148](https://github.com/muruhq/muru/issues/148) | the controller split from where the processes run | stage 1: the supervisor in the site's container |
 | [muruhq/muru#187](https://github.com/muruhq/muru/issues/187) | an admin API client and access model for applications | the shared access model, and a published client in place of this repository's stubs |
@@ -46,7 +47,8 @@ the code works around also has an issue in this repository with the
 `workaround` label, which says where the workaround is and what to change
 once Muru closes the gap.
 
-Items 2, 3, 7 to 11, 14 to 18 and 21 are closed, and say what replaced them;
+Items 2, 3, 7 to 11, 14 to 18, 21 and 22 are closed, and say what
+replaced them;
 their numbers are kept, since issues here name them.
 
 1. **Deploying from an uploaded archive through the admin API.** `Deploy`
@@ -169,12 +171,11 @@ their numbers are kept, since issues here name them.
     for an older `muructl` (section 16.8,
     [muruhq/muru#1156](https://github.com/muruhq/muru/issues/1156)).
 
-22. **The daemon keeps every release until it is asked to prune.** A
-    hosted site has nobody to ask, so the hub prunes after each deploy
-    that serves (section 8.6)
-    ([muruhq/muru#1157](https://github.com/muruhq/muru/issues/1157);
-    #74 here). The daemon's `keep_releases` is in 0.1.0a42, which the
-    site's daemon configuration does not set yet (#75 here).
+22. **The daemon keeps every release until it is asked to prune.**
+    Closed: the site's daemon configuration sets `keep_releases`, and
+    the daemon removes the older releases each time a release takes
+    the traffic (section 8.6,
+    [muruhq/muru#1157](https://github.com/muruhq/muru/issues/1157)).
 
 ## 11.3 Needed for stage 1
 
@@ -193,8 +194,9 @@ Muru:
 - environment builds run through the supervisor, never in the
   controller's container, since a build backend runs the site's code;
 
-- pruning of releases, environments and caches by policy, since a hosted
-  site cannot be pruned by hand (item 22 of section 11.2);
+- pruning of the build cache by policy, since a hosted site cannot be
+  pruned by hand; releases, with their environments, are pruned by the
+  daemon's `keep_releases` (item 22 of section 11.2);
 
 - a guide and manifests for a site of this shape, and its Compose
   equivalent for development.

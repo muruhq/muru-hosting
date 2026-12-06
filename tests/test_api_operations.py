@@ -387,11 +387,10 @@ def test_commands_run_with_the_held_release_before_it_takes_traffic(
     entry = AuditEntry.objects.filter(action="deploy").latest("id")
 
     assert entry.message == "Queued, after migrate, warm."
-    assert [call["call"].rsplit("/", 1)[1] for call in entry.calls][-4:] == [
+    assert [call["call"].rsplit("/", 1)[1] for call in entry.calls][-3:] == [
         "RunCommand",
         "RunCommand",
         "PromoteRelease",
-        "PruneReleases",
     ]
 
 
