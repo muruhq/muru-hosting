@@ -8,7 +8,6 @@ from pathlib import Path
 import grpc
 import pytest
 from muruhosting_stubs.muru.admin.v1 import admin_pb2, admin_pb2_grpc
-from muruhosting_stubs.muruhosting.site.v1 import sources_pb2, sources_pb2_grpc
 
 from hub.accounts.models import User
 from hub.hosting import services
@@ -35,19 +34,22 @@ def token(running_site: RunningSite) -> list[tuple[str, str]]:
     return [("authorization", f"Bearer {running_site.token}")]
 
 
-def test_a_call_without_the_token_is_refused(
-    admin_api: admin_pb2_grpc.AdminStub, running_site: RunningSite
-) -> None:
-    sources = sources_pb2_grpc.SourcesStub(grpc.insecure_channel(running_site.helper_address))
+def test_a_call_without_the_token_is_refused(admin_api: admin_pb2_grpc.AdminStub) -> None:
+    upload = [
+        admin_pb2.StoreSourceRequest(
+            header=admin_pb2.StoreSourceHeader(app="site", digest="sha256:" + "0" * 64, size=1)
+        ),
+        admin_pb2.StoreSourceRequest(chunk=b"x"),
+    ]
 
-    with pytest.raises(grpc.RpcError) as proxied:
+    with pytest.raises(grpc.RpcError) as unary:
         admin_api.GetStatus(admin_pb2.GetStatusRequest(), timeout=10)
 
-    with pytest.raises(grpc.RpcError) as own:
-        sources.ListSources(sources_pb2.ListSourcesRequest(), timeout=10)
+    with pytest.raises(grpc.RpcError) as streamed:
+        admin_api.StoreSource(iter(upload), timeout=10)
 
-    assert proxied.value.code() == grpc.StatusCode.UNAUTHENTICATED
-    assert own.value.code() == grpc.StatusCode.UNAUTHENTICATED
+    assert unary.value.code() == grpc.StatusCode.UNAUTHENTICATED
+    assert streamed.value.code() == grpc.StatusCode.UNAUTHENTICATED
 
 
 def test_an_allowed_call_reaches_the_daemon_and_its_answer_comes_back_unchanged(

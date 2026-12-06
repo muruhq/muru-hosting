@@ -22,7 +22,7 @@ def test_registering_a_site_deploys_the_hello_site_in_order(site: Site, tape: Ta
 
     assert site.state == Site.State.READY
     assert (deploy.state, deploy.release) == (Deploy.State.SERVING, "r1")
-    assert deploy.source_name.startswith("hello-")
+    assert deploy.stored_source.startswith("sha256:")
     assert deploy.env == {
         "HELLO_SITE": "alice/blog",
         "HELLO_HUB_URL": "http://127.0.0.1:7080/sites/alice/blog/",
@@ -41,7 +41,8 @@ def test_the_job_takes_a_deploy_through_its_steps(
         tape.blocks("job:deploy"),
         tape.where(label="HelperClient.status"),
         tape.where(label="HelperClient.apply_config"),
-        tape.where(label="HelperClient.upload_source"),
+        tape.where(label="HelperClient.stored_sources"),
+        tape.where(label="HelperClient.store_source"),
         tape.where(label="HelperClient.plan_deploy"),
         tape.where(label="HelperClient.deploy"),
         tape.where(label="HelperClient.wait_release"),

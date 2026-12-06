@@ -21,7 +21,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+import grpc
 import pytest
+from muruhosting_stubs.muru.admin.v1 import admin_pb2, admin_pb2_grpc
 
 from tests.conftest import ROOT, RunningSite, _free_port, _wait_for
 from tests.test_cli import Tool, build_tool
@@ -37,6 +39,19 @@ owner = User.objects.create_user("alice", password="correct horse")
 services.register_local_site(owner, "blog", {helper!r}, {token!r}, {url!r}, {site_dir!r})
 print(tokens.make_personal(owner, "laptop", 1)[1])
 """
+
+
+def stored_sources(site: RunningSite) -> set[str]:
+    """Ask the site's daemon, through its helper, for the digests of the sources it holds."""
+
+    with grpc.insecure_channel(site.helper_address) as channel:
+        listed = admin_pb2_grpc.AdminStub(channel).ListStoredSources(
+            admin_pb2.ListStoredSourcesRequest(app="site"),
+            metadata=[("authorization", f"Bearer {site.token}")],
+            timeout=10,
+        )
+
+    return {source.digest for source in listed.sources}
 
 
 @dataclass(frozen=True)
@@ -258,14 +273,13 @@ def test_old_releases_and_their_sources_are_removed_with_the_tool(
     # and those that served before the newest.
 
     before = {one["id"] for one in tool.run("release", "list", "--json").json["releases"]}
-    sources = running_site.site_dir / "sources"
-    held = {path.name for path in sources.iterdir()}
+    held = stored_sources(running_site)
     would = tool.run("release", "prune", "--keep", "0", "--dry-run", "--json")
 
     assert would.status == 0, would.err
     assert would.json["dry_run"] is True
     assert would.json["removed"], would.json
-    assert {path.name for path in sources.iterdir()} == held
+    assert stored_sources(running_site) == held
 
     pruned = tool.run("release", "prune", "--keep", "0", "--json")
 
@@ -274,10 +288,10 @@ def test_old_releases_and_their_sources_are_removed_with_the_tool(
     assert pruned.json["sources"] == would.json["sources"]
     assert "serving" in pruned.json["kept"].values()
 
-    # What the daemon and the site's directory hold now is what was said.
+    # What the daemon holds now is what was said.
 
     after = {one["id"] for one in tool.run("release", "list", "--json").json["releases"]}
 
     assert after == before - set(pruned.json["removed"])
-    assert {path.name for path in sources.iterdir()} == held - set(pruned.json["sources"])
+    assert stored_sources(running_site) == held - set(pruned.json["sources"])
     assert pruned.json["sources"], "a source of a removed release should have gone"

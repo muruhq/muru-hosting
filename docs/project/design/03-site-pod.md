@@ -24,12 +24,12 @@ flowchart LR
     end
 
     subgraph side ["helper: muructl serve"]
-      helper["site helper<br/>gRPC: muru.admin.v1 proxy,<br/>Sources"]
+      helper["site helper<br/>gRPC: muru.admin.v1 proxy"]
     end
 
     run[("run emptyDir<br/>admin.sock")]
     state[("state claim<br/>main only")]
-    site[("site claim<br/>/srv/site in both")]
+    site[("site claim<br/>main only")]
     token[("token Secret<br/>helper only")]
   end
 
@@ -37,7 +37,6 @@ flowchart LR
   helper --- run
   daemon --- state
   daemon --- site
-  helper --- site
   helper --- token
 ```
 
@@ -54,9 +53,8 @@ flowchart LR
   the daemon guards by file permissions, opens to it. It mounts the `run`
   emptyDir at `/run/muru-site`, a path of its own so it does not meet
   `muructl serve`'s own run directory, and reaches the socket at
-  `/run/muru-site/admin.sock`. It mounts `site` at `/srv/site`, the same
-  path as main, because `Deploy` takes a path that the daemon reads as
-  given.
+  `/run/muru-site/admin.sock`. It mounts no claim: a release's code
+  reaches the daemon through the proxied `StoreSource` (section 8.1).
 
 In stage 0 the site's code runs in main beside the daemon, as the same
 user, and can reach the state store and the admin socket. That is
@@ -93,15 +91,15 @@ What concerns the site's application is applied by the hub with
 
 | Volume | Holds | Mounted in |
 | --- | --- | --- |
-| `state` claim, ReadWriteOncePod | the state store, logs | main |
-| `site` claim, ReadWriteOncePod | `sources/` with a directory per release, environments, the build cache, `data/` | main, helper |
+| `state` claim, ReadWriteOncePod | the state store, logs, the sources the daemon stores | main |
+| `site` claim, ReadWriteOncePod | environments, the build cache, `data/` | main |
 | `run` emptyDir | the daemon's run directory, admin socket included | main, helper |
 | `token` Secret | the bearer token the hub presents, and the helper's TLS certificate | helper |
 
 The claims are ReadWriteOncePod on block-backed storage, since SQLite's
 locks and write-ahead log need a local file system and two pods must
 never mount them. The sources must outlive the pod: after a restart, the
-daemon starts its releases again from those directories.
+daemon starts its releases again from the sources it stored.
 
 ## 3.4 The Deployment
 

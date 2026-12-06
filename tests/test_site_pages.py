@@ -285,7 +285,7 @@ def test_the_live_part_of_the_page_is_served_alone_and_says_when_a_deploy_is_und
     assert "<html" not in idle
     assert 'data-busy="0"' in idle
 
-    Deploy.objects.create(site=served, source_name="x", archive="x", sha256="0" * 64)
+    Deploy.objects.create(site=served, archive="x", sha256="0" * 64)
 
     assert 'data-busy="1"' in client.get("/sites/alice/blog/live/").text
 

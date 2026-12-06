@@ -17,7 +17,9 @@ is removed when that arrives.
 
 Each call to `muru.admin.v1` is checked for the hub's bearer token and
 against an allowlist, then forwarded to the admin socket unchanged,
-streams included, and the answer is returned unchanged.
+streams included, and the answer is returned unchanged. A call whose
+requests stream, a source's upload, is checked before any of its stream
+is read.
 
 - The allowlist is what the hub may ever do. Which person may do what is
   the hub's check (section 5), not the helper's.
@@ -32,8 +34,8 @@ streams included, and the answer is returned unchanged.
 
 | Kind | Calls |
 | --- | --- |
-| Reading | GetStatus, Probe, ListProcesses, ListApps, GetApp, GetAppData, ListReleases, GetRelease, WaitRelease, ListRollouts, GetRollout, GetScaleStatus, ApplicationUrls, ListEvents, WatchEvents, ListHosts, ListRoutes, ListUpstreams, DiffConfig, ExportConfig, TailLogs, ListLogs, GetMetrics, ListWebSockets, ListOverlays, PreviewOverlay, ListCommands, ListCommandRuns, GetCommandRun, TailCommandRun, ListConditions |
-| Changing | PlanDeploy, Deploy, Rollback, DrainRelease, PromoteRelease, PruneReleases, RemoveRelease, StartRollout, PauseRollout, ResumeRollout, PromoteRollout, AbortRollout, SetScale, SetMaintenance, ControlOverlay, ApplyConfig, RunCommand for declared commands only, StopCommandRun, RestartRelease, CancelRestart, Debug for status, stacks and tasks only |
+| Reading | GetStatus, Probe, ListProcesses, ListApps, GetApp, GetAppData, ListReleases, GetRelease, WaitRelease, ListRollouts, GetRollout, GetScaleStatus, ApplicationUrls, ListEvents, WatchEvents, ListHosts, ListRoutes, ListUpstreams, DiffConfig, ExportConfig, TailLogs, ListLogs, GetMetrics, ListWebSockets, ListOverlays, PreviewOverlay, ListCommands, ListCommandRuns, GetCommandRun, TailCommandRun, ListConditions, ListStoredSources |
+| Changing | StoreSource, PlanDeploy, Deploy, Rollback, DrainRelease, PromoteRelease, PruneReleases, RemoveRelease, StartRollout, PauseRollout, ResumeRollout, PromoteRollout, AbortRollout, SetScale, SetMaintenance, ControlOverlay, ApplyConfig, RunCommand for declared commands only, StopCommandRun, RestartRelease, CancelRestart, Debug for status, stacks and tasks only |
 | Refused | Shutdown, UpgradeDaemon, ReloadConfig, RemoveApp, DashboardLogin, cache and log file maintenance, the development request records, RunCommand with `argv` (one-off code), Debug restart (one worker; RestartRelease is the hub's restart), inspect and memory, and any call not listed above |
 
 A refused call is answered `PERMISSION_DENIED` with the reason, and never
@@ -42,28 +44,12 @@ is listed.
 
 ## 4.3 Sources
 
-A service of the helper's own, `muruhosting.site.v1.Sources`, does what
-Muru's admin API cannot today: give a release its code from elsewhere
-(section 11.2).
-
-- `UploadSource` takes a stream: a header with the directory's name, the
-  archive's expected SHA-256 and the commit it came from, then chunks of
-  a tar archive. The archive is checked against the digest before any of
-  it is unpacked, then unpacked beneath `/srv/site/sources/` into the
-  directory named. It refuses absolute paths, `..`, links that lead out
-  of the directory, device files and an archive over the size limit, and
-  answers with the directory's path.
-
-- The hub names the directory for what it holds, the commit or the
-  archive's digest, so uploading the same archive again answers with the
-  directory already there, and a job run again does no harm. Another
-  archive under a name in use is refused.
-
-- `ListSources` lists the directories, and `RemoveSource` removes one,
-  so the hub removes a directory once no release uses it.
-
-The service is removed when Muru can take a release's code through its
-own API (muruhq/muru#865).
+Removed. The helper had a service of its own, `muruhosting.site.v1.Sources`,
+that unpacked a release's code into a directory the daemon could deploy,
+while Muru's admin API had no way to take it. The daemon now stores a
+release's source itself, through the proxied `StoreSource`
+(ADR 0003, section 8.1, muruhq/muru#865). The section's
+number is kept, since issues name it.
 
 ## 4.4 Health
 
@@ -80,8 +66,8 @@ own API (muruhq/muru#865).
 - TLS with a certificate from the cluster's issuer (cert-manager), and
   the token as a bearer credential on every call.
 
-- The helper's own settings are the admin socket's path, the site
-  directory and the token (or a file holding it), from the environment.
+- The helper's own settings are the admin socket's path and the token
+  (or a file holding it), from the environment.
   Where it listens, and TLS, are Muru's: the listener of `muructl serve`
   in a pod, and `muructl run --port` on a laptop.
 

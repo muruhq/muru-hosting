@@ -131,14 +131,15 @@ def test_a_deploys_entry_gains_the_calls_its_job_makes(
         services.deploy_directory(site, tmp_path, member)
 
     entry = AuditEntry.objects.get(action="deploy")
-    upload, deploy = entry.calls
+    store, deploy = entry.calls
 
     assert (entry.rule, entry.deploy) == ("site-owner", site.deploys.first())
-    assert upload["call"] == "muruhosting.site.v1.Sources/UploadSource"
-    assert upload["arguments"]["archive"].endswith(" bytes")
+    assert store["call"] == "muru.admin.v1.Admin/StoreSource"
+    assert store["arguments"]["digest"].startswith("sha256:")
+    assert "chunks" not in store["arguments"]
     assert deploy["call"] == "muru.admin.v1.Admin/Deploy"
     assert deploy["arguments"]["release"] == "r2"
-    assert deploy["arguments"]["source_path"] == "/srv/site/sources/hello"
+    assert deploy["arguments"]["stored_source"] == "sha256:" + "0" * 64
 
 
 def test_an_environment_is_recorded_by_its_names_alone() -> None:
@@ -153,7 +154,7 @@ def test_registering_a_site_is_recorded_as_done_on_the_hubs_machine(site: Site) 
     assert (entry.actor, entry.rule, entry.via) == (None, "machine", AuditEntry.Via.COMMAND)
     assert [call["call"].rpartition("/")[2] for call in entry.calls] == [
         "ApplyConfig",
-        "UploadSource",
+        "StoreSource",
         "Deploy",
     ]
     assert entry.calls[2]["arguments"]["env"] == {"HELLO_HUB_URL": "***", "HELLO_SITE": "***"}

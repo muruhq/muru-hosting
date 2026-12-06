@@ -27,8 +27,8 @@ sequenceDiagram
   Jobs->>K: watch until the pod is ready
   Jobs->>H: health: serving (the admin socket answers)
   Jobs->>H: ApplyConfig: the application's data directory, hosts and routes
-  Jobs->>H: UploadSource (the hello site's archive)
-  H-->>Jobs: /srv/site/sources/hello-VERSION
+  Jobs->>H: StoreSource (the hello site's archive)
+  H-->>Jobs: sha256:DIGEST
   Jobs->>H: PlanDeploy, then Deploy, then WaitRelease
   H->>D: forwarded
   D-->>H: r1 serving

@@ -79,7 +79,8 @@ def helper() -> Iterator[HelperClient]:
     double = wrapture.mock(HelperClient)
     double.status.returns(admin_pb2.Status(version="0.1.0-test"))
     double.apply_config.returns(admin_pb2.ConfigReport(applied=True))
-    double.upload_source.returns("/srv/site/sources/hello")
+    double.stored_sources.returns(admin_pb2.ListStoredSourcesResponse(max_size=1024 * 1024 * 1024))
+    double.store_source.returns(admin_pb2.StoredSource(digest="sha256:" + "0" * 64))
     double.plan_deploy.returns(admin_pb2.DeployPlan(release="r1"))
     double.release.returns(None)
     double.wait_release.returns(admin_pb2.Release(id="r1", state="ready", serving=True))
@@ -91,7 +92,6 @@ def helper() -> Iterator[HelperClient]:
     double.commands.returns([])
     double.command_runs.returns([])
     double.prune_releases.returns(admin_pb2.RemoveReleasesResponse())
-    double.sources.returns([])
 
     def make(address: str, token: str) -> HelperClient:
         return double  # type: ignore[no-any-return]
@@ -154,8 +154,8 @@ def running_site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RunningSi
 
     The parts are those of `scripts/local-site.py`: the daemon's state, log
     and configuration in a directory of their own, the run directory short
-    enough for a Unix socket's path, and the helper told the admin socket,
-    the site directory and its token.
+    enough for a Unix socket's path, the site directory, and the helper
+    told the admin socket and its token.
     """
 
     home = tmp_path_factory.mktemp("site")
@@ -188,7 +188,6 @@ def running_site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RunningSi
         env=os.environ
         | {
             "HELPER_ADMIN_SOCKET": json.loads(status.stdout)["socket"],
-            "HELPER_SITE_DIR": str(site_dir),
             "HELPER_TOKEN": token,
         },
         stdout=subprocess.DEVNULL,

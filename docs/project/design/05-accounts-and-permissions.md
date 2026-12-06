@@ -205,11 +205,10 @@ a group:
   of it.
 
 - **The calls made of the site's daemon,** each by its name in
-  `muru.admin.v1` (or the helper's own, for a source) with the arguments
-  the hub gave it. Only calls that change the site are kept, and a call
+  `muru.admin.v1` with the arguments the hub gave it. Only calls that change the site are kept, and a call
   the daemon refused is kept with the failure. A command's inputs lose
   the values of those it declares secret, an environment is kept by its
-  names alone, and a source archive by its size. A deploy's entry is made
+  names alone, and a source archive by its digest and size. A deploy's entry is made
   when the deploy is queued and gains the calls of its job as the job
   makes them.
 

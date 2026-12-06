@@ -6,10 +6,11 @@ processes and directories of the developer's own:
 - a daemon with its own state, run, log and configuration, so it never
   touches the developer's own daemon or another site's;
 
-- the site directory, standing in for the pod's `site` claim;
+- the site directory, standing in for the pod's `site` claim, which holds
+  the application's data directory;
 
 - the helper under `muructl run`, told the admin socket (where `muructl
-  daemon status` says it is), the site directory and its token.
+  daemon status` says it is) and its token.
 
 Usage: local-site.py up OWNER/NAME
        local-site.py restart OWNER/NAME
@@ -184,7 +185,7 @@ def up(slug: str) -> None:
 
     # The directories and the files the two processes are told of.
 
-    for directory in (site.home / "site" / "sources", site.home / "state", site.home / "log"):
+    for directory in (site.home / "site", site.home / "state", site.home / "log"):
         directory.mkdir(parents=True, exist_ok=True)
 
     site.run_dir.mkdir(parents=True, exist_ok=True)
@@ -208,7 +209,6 @@ def up(slug: str) -> None:
 
     environment = os.environ | {
         "HELPER_ADMIN_SOCKET": site.admin_socket(),
-        "HELPER_SITE_DIR": str(site.home / "site"),
         "HELPER_TOKEN_FILE": str(site.token_file),
     }
 

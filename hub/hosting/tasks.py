@@ -19,9 +19,10 @@ from django.db.models import QuerySet
 from django.tasks import task
 from django.utils import timezone
 
-from hub.hosting import audit, pruning
+from hub.hosting import archives, audit
 from hub.hosting.helper import HelperClient, HelperError
 from hub.hosting.models import APP, Deploy, Site
+from hub.refusals import ActionRefused
 
 # How long a release gets to build its environment and start.
 
@@ -57,7 +58,7 @@ class DeployFailed(Exception):
 
 @task
 def run_deploy(deploy_id: int) -> None:
-    """Carry out a deploy: upload its source to the site, then deploy and wait for the release."""
+    """Carry out a deploy: store its source at the site, then deploy and wait for the release."""
 
     deploy = Deploy.objects.select_related("site", "site__owner").get(pk=deploy_id)
     site = deploy.site
@@ -173,12 +174,27 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
             if report.errors:
                 raise DeployFailed("; ".join(report.errors))
 
-    if not deploy.source_path:
-        with wrapture.block("deploy:upload"):
+    # The site's daemon stores the source as a plain tar file, by its digest,
+    # and keeps it until the last release made from it is removed. Storing
+    # the same archive again answers with the source it already holds.
+
+    if not deploy.stored_source:
+        with wrapture.block("deploy:store"):
             _set(deploy, state=Deploy.State.UPLOADING)
-            archive = (settings.DATA_DIR / "archives" / deploy.archive).read_bytes()
-            path = helper.upload_source(deploy.source_name, deploy.sha256, deploy.commit, archive)
-            _set(deploy, source_path=path)
+            limit = helper.stored_sources().max_size
+
+            try:
+                source = archives.source_of(settings.DATA_DIR / "archives" / deploy.archive, limit)
+            except ActionRefused as refused:
+                raise DeployFailed(str(refused)) from refused
+
+            stored = helper.store_source(
+                source.digest,
+                source.size,
+                source.chunks(),
+                packed_from=f"the hub's deploy {deploy.pk}",
+            )
+            _set(deploy, stored_source=stored.digest)
 
     # The release's id is settled, and recorded, before the release is
     # made, so that a job run again knows which release is its own.
@@ -186,7 +202,7 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
     if not deploy.release:
         with wrapture.block("deploy:plan"):
             plan = helper.plan_deploy(
-                deploy.source_path, deploy.env, deploy.starts_held, release_metadata(deploy)
+                deploy.stored_source, deploy.env, deploy.starts_held, release_metadata(deploy)
             )
 
             if plan.refusals:
@@ -197,7 +213,7 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
     with wrapture.block("deploy:release"):
         if helper.release(deploy.release) is None:
             helper.deploy(
-                deploy.source_path,
+                deploy.stored_source,
                 deploy.env,
                 deploy.release,
                 deploy.starts_held,
@@ -236,18 +252,6 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
     if deploy.before_traffic or deploy.canary is not None:
         with wrapture.block("deploy:traffic", data={"strategy": deploy.strategy}):
             _move_traffic(deploy, helper)
-
-    # The site's daemon removes the releases beyond its `keep_releases` as a
-    # release takes the traffic (specification section 8.6). Their sources
-    # are the helper's, so those no release is left from go here, and those
-    # of releases the daemon removes later go with the next deploy. Failing
-    # to remove one is not the deploy's failure.
-
-    with wrapture.block("deploy:sources"):
-        try:
-            pruning.remove_unused_sources(helper)
-        except HelperError:
-            pass
 
 
 def _run_before_traffic(deploy: Deploy, helper: HelperClient, name: str) -> None:

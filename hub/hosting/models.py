@@ -144,9 +144,6 @@ class Deploy(models.Model):
     UNDER_WAY = (State.UPLOADING, State.DEPLOYING, State.RUNNING)
 
     site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="deploys")
-    source_name = models.CharField(
-        max_length=100, help_text="The source's directory at the site, named for what it holds."
-    )
     archive = models.CharField(
         max_length=255, help_text="The source archive's file in the hub's data directory."
     )
@@ -161,10 +158,10 @@ class Deploy(models.Model):
         help_text="Whether the source had uncommitted changes; unknown where nobody said.",
     )
     description = models.CharField(max_length=255, blank=True)
-    source_path = models.CharField(
-        max_length=1024,
+    stored_source = models.CharField(
+        max_length=71,
         blank=True,
-        help_text="The source's directory as the site's daemon reads it.",
+        help_text="The digest of the source as the site's daemon stores it, once it does.",
     )
     env = models.JSONField(
         default=dict, blank=True, help_text="Environment variables the hub gives the release."
@@ -207,7 +204,7 @@ class Deploy(models.Model):
         ordering = ("-created_at", "-id")
 
     def __str__(self) -> str:
-        return f"{self.site.slug} {self.release or self.source_name}"
+        return f"{self.site.slug} {self.release or self.sha256[:12]}"
 
     @property
     def strategy(self) -> str:

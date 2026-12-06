@@ -284,7 +284,6 @@ def deploy_hello(site: Site) -> Deploy:
     return start_deploy(
         site,
         archive_directory(settings.HELLO_SITE_DIR),
-        prefix="hello",
         description="The hello site",
         env={"HELLO_SITE": site.slug, "HELLO_HUB_URL": page},
     )
@@ -332,7 +331,6 @@ def deploy_directory(
     deploy = start_deploy(
         site,
         archive,
-        prefix=archive.commit[:12] or "local",
         description=f"From {directory}",
         hold=hold,
         ref=state.ref,
@@ -413,13 +411,9 @@ def deploy_upload(
     with wrapture.block("upload:store"):
         archives.receive(_archive_store(), chunks, sha256, settings.HUB_MAX_ARCHIVE_BYTES)
 
-    # The source's directory at the site is named for the bytes sent, since
-    # the commit is only what the sender said.
-
     deploy = _queue_deploy(
         site,
         sha256,
-        name=f"upload-{sha256[:12]}",
         commit=commit,
         ref=ref,
         dirty=dirty,
@@ -458,7 +452,6 @@ def start_deploy(
     site: Site,
     archive: Archive,
     *,
-    prefix: str,
     description: str,
     env: dict[str, str] | None = None,
     hold: bool = False,
@@ -469,15 +462,9 @@ def start_deploy(
 
     archives.keep(_archive_store(), archive)
 
-    # A source's directory at the site is named for what it holds, so the
-    # same files deployed twice share one directory.
-
-    name = prefix if prefix == archive.commit[:12] else f"{prefix}-{archive.sha256[:12]}"
-
     return _queue_deploy(
         site,
         archive.sha256,
-        name=name,
         commit=archive.commit,
         ref=ref,
         dirty=dirty,
@@ -491,7 +478,6 @@ def _queue_deploy(
     site: Site,
     sha256: str,
     *,
-    name: str,
     commit: str,
     ref: str,
     dirty: bool | None,
@@ -505,7 +491,6 @@ def _queue_deploy(
 
     deploy = Deploy.objects.create(
         site=site,
-        source_name=name,
         archive=archives.path_of(_archive_store(), sha256).name,
         sha256=sha256,
         commit=commit,

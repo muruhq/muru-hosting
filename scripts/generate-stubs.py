@@ -1,4 +1,4 @@
-"""Generate the gRPC stubs from the pinned Muru release's admin.proto and the helper's own.
+"""Generate the gRPC stubs from the pinned Muru release's admin.proto.
 
 The admin API's `.proto` files are written out by the pinned `muructl`
 itself (`muructl proto export`), so they are always those of the release

@@ -1,7 +1,9 @@
-"""Source archives: a directory made into the tar file a site's helper unpacks.
+"""Source archives: a directory made into the tar file a site's daemon stores.
 
 The hub keeps each archive in its data directory, named for its digest,
 until the deploy job has sent it to the site (specification section 8.1).
+The daemon takes a plain tar file, so one that came gzipped is sent as the
+tar file inside it.
 """
 
 from __future__ import annotations
@@ -13,13 +15,17 @@ import os
 import subprocess
 import tarfile
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 from hub.refusals import ActionRefused
 
 NOT_AN_ARCHIVE = "The source is not a tar archive, gzipped or not."
+
+# How much of an archive is read at a time, and sent to a site in one message.
+
+CHUNK = 256 * 1024
 
 # What is never part of a source: version control, environments and caches.
 
@@ -51,18 +57,14 @@ def _tidy(member: tarfile.TarInfo) -> tarfile.TarInfo | None:
 
 
 def archive_directory(directory: Path) -> Archive:
-    """Make a directory into a gzipped tar archive, the same bytes for the same files."""
+    """Make a directory into a plain tar archive, the same bytes for the same files."""
 
     buffer = io.BytesIO()
 
-    # The gzip header and every member carry no time or owner, so that a
-    # directory's archive, and the digest that names it, depend on its files
-    # alone.
+    # Every member carries no time or owner, so that a directory's archive,
+    # and the digest that names it, depend on its files alone.
 
-    with (
-        gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as compressed,
-        tarfile.open(fileobj=compressed, mode="w") as tar,
-    ):
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.PAX_FORMAT) as tar:
         for path in sorted(directory.rglob("*")):
             tar.add(path, arcname=str(path.relative_to(directory)), recursive=False, filter=_tidy)
 
@@ -157,6 +159,62 @@ def receive(store: Path, chunks: Iterable[bytes], sha256: str, limit: int) -> Pa
         partial.unlink(missing_ok=True)
 
     return path
+
+
+@dataclass(frozen=True)
+class Source:
+    """A kept archive as the plain tar file a site's daemon stores: its digest and length."""
+
+    path: Path
+    digest: str
+    size: int
+    gzipped: bool
+
+    def chunks(self) -> Iterator[bytes]:
+        """Read the tar file in pieces, out of its gzip where it came gzipped."""
+
+        with _opened(self.path, self.gzipped) as file:
+            while chunk := file.read(CHUNK):
+                yield chunk
+
+
+def source_of(path: Path, limit: int) -> Source:
+    """Read a kept archive as the tar file the daemon stores, or refuse it.
+
+    A gzipped archive is read through its gzip, so its digest and length
+    are those of the tar file inside. One whose tar file is longer than
+    `limit` bytes, or whose gzip is broken, is refused once that is found.
+    """
+
+    with path.open("rb") as file:
+        gzipped = file.read(len(GZIP_MAGIC)) == GZIP_MAGIC
+
+    digest, size = hashlib.sha256(), 0
+
+    try:
+        with _opened(path, gzipped) as file:
+            while chunk := file.read(CHUNK):
+                size += len(chunk)
+
+                if size > limit:
+                    raise ActionRefused(
+                        f"The source is larger than the {limit} bytes the site takes."
+                    )
+
+                digest.update(chunk)
+    except (OSError, EOFError) as error:
+        raise ActionRefused(f"The source archive cannot be read: {error}.") from error
+
+    return Source(path=path, digest=f"sha256:{digest.hexdigest()}", size=size, gzipped=gzipped)
+
+
+def _opened(path: Path, gzipped: bool) -> io.BufferedIOBase:
+    """Open a kept archive for reading, through its gzip where it has one."""
+
+    if gzipped:
+        return gzip.open(path, "rb")
+
+    return path.open("rb")
 
 
 @dataclass(frozen=True)

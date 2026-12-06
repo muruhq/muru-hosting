@@ -97,8 +97,8 @@ would live with Muru's own ACME (section 9.2).
   changes the address it calls and nothing else, since it already speaks
   `muru.admin.v1`.
 
-- Sources arrive through Muru's own call for them (section 11.2), and the
-  `Sources` service goes.
+- Sources already reach the daemon through Muru's own call for them,
+  `StoreSource` (section 8.1), so nothing changes for them.
 
 - The templates of section 6.1 gain the second container's volumes and,
   with the option of section 12.2, a third container.

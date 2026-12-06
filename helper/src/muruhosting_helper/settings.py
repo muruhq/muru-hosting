@@ -1,8 +1,8 @@
 """The helper's settings, from the environment.
 
 A site pod and a site on a laptop give the helper the same things: where
-the daemon's admin socket is, where the site's directory is, and the token
-the hub presents (specification sections 3.1 and 15.3). The admin socket
+the daemon's admin socket is, and the token the hub presents
+(specification sections 3.1 and 15.3). The admin socket
 is a setting because the helper runs beside the daemon, not under it: in a
 pod it is wherever the helper's container mounts the daemon's run
 directory, and on a laptop `muructl daemon status --json`, given the
@@ -14,8 +14,6 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-
-DEFAULT_MAX_SOURCE_BYTES = 256 * 1024 * 1024
 
 
 class SettingsError(RuntimeError):
@@ -29,20 +27,8 @@ class Settings:
     admin_socket: Path
     """The daemon's admin socket."""
 
-    site_dir: Path
-    """The site's directory, at the path the daemon reads it by."""
-
     token: str
     """The bearer token every call must carry."""
-
-    max_source_bytes: int = DEFAULT_MAX_SOURCE_BYTES
-    """The largest source archive an upload may send."""
-
-    @property
-    def sources_dir(self) -> Path:
-        """Where each uploaded source has its directory."""
-
-        return self.site_dir / "sources"
 
 
 def _required(name: str) -> str:
@@ -82,7 +68,5 @@ def load() -> Settings:
 
     return Settings(
         admin_socket=Path(_required("HELPER_ADMIN_SOCKET")),
-        site_dir=Path(_required("HELPER_SITE_DIR")),
         token=_token(),
-        max_source_bytes=int(os.environ.get("HELPER_MAX_SOURCE_BYTES") or DEFAULT_MAX_SOURCE_BYTES),
     )

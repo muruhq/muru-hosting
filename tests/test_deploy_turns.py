@@ -24,9 +24,8 @@ def deploy_of(site: Site, **fields: Any) -> Deploy:
 
     return Deploy.objects.create(
         site=site,
-        source_name="upload",
         sha256="0" * 64,
-        source_path="/srv/site/sources/upload",
+        stored_source="sha256:" + "0" * 64,
         **fields,
     )
 

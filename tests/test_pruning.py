@@ -6,40 +6,43 @@ from typing import Any
 import pytest
 from django.test import Client
 from muruhosting_stubs.muru.admin.v1 import admin_pb2
-from muruhosting_stubs.muruhosting.site.v1 import sources_pb2
 from wrapture import Tape
 
 from hub.accounts.models import User
 from hub.hosting import pruning, services, tokens
-from hub.hosting.helper import HelperClient, HelperError
+from hub.hosting.helper import HelperClient
 from hub.hosting.models import AuditEntry, Deploy, Site, SiteMembership
 from hub.refusals import ActionRefused, NotPermitted
-from tests.conftest import Unreachable
 from tests.test_api import bearer, upload
+
+# The digests of the sources the daemon holds for the site.
+
+HELLO = "sha256:" + "a" * 64
+SHOP_2 = "sha256:" + "b" * 64
+SHOP_3 = "sha256:" + "c" * 64
 
 
 @pytest.fixture
 def old_releases(site: Site, helper: HelperClient) -> HelperClient:
     """Give the site four releases from three sources, of which a prune takes the oldest two."""
 
-    def release(number: int, source: str, **more: Any) -> admin_pb2.Release:
-        fields = {"state": "stopped"} | more
-
-        return admin_pb2.Release(id=f"r{number}", source=f"/srv/site/sources/{source}", **fields)
-
     helper.releases.returns(  # type: ignore[attr-defined]
         [
-            release(4, "shop-3", state="ready", serving=True),
-            release(3, "shop-2"),
-            release(2, "shop-2"),
-            release(1, "hello"),
+            admin_pb2.Release(id="r4", state="ready", serving=True),
+            admin_pb2.Release(id="r3", state="stopped"),
+            admin_pb2.Release(id="r2", state="stopped"),
+            admin_pb2.Release(id="r1", state="stopped"),
         ]
     )
-    helper.sources.returns(  # type: ignore[attr-defined]
-        [
-            sources_pb2.Source(name=name, path=f"/srv/site/sources/{name}")
-            for name in ("hello", "shop-2", "shop-3")
-        ]
+    helper.stored_sources.returns(  # type: ignore[attr-defined]
+        admin_pb2.ListStoredSourcesResponse(
+            sources=[
+                admin_pb2.StoredSource(digest=HELLO, releases=["site@r1"]),
+                admin_pb2.StoredSource(digest=SHOP_2, releases=["site@r2", "site@r3"]),
+                admin_pb2.StoredSource(digest=SHOP_3, releases=["site@r4"]),
+            ],
+            max_size=1024 * 1024 * 1024,
+        )
     )
     helper.prune_releases.returns(  # type: ignore[attr-defined]
         admin_pb2.RemoveReleasesResponse(
@@ -63,22 +66,19 @@ def test_old_releases_go_and_the_sources_only_they_were_made_from(
 ) -> None:
     pruned = services.prune_releases(site, 0, member)
 
-    # r3 is still there and was made from shop-2, so only hello's source goes.
+    # r3 is still there and was made from shop-2, so only hello's source goes
+    # with the releases.
 
     assert pruned.removed == ["r1", "r2"]
-    assert pruned.sources == ["hello"]
+    assert pruned.sources == [HELLO]
     assert pruned.kept == {"r4": "serving", "r3": "rollback"}
-    assert pruned.said == ("2 releases (r1, r2) and 1 unused source removed, freeing 19.3MB.")
+    assert pruned.said == ("2 releases (r1, r2) with 1 source removed, freeing 19.3MB.")
     tape.where(label="HelperClient.prune_releases").with_args(keep=0, dry_run=False).assert_once()
-    tape.where(label="HelperClient.remove_source").with_args(name="hello").assert_once()
 
     entry = AuditEntry.objects.get(action="prune-releases")
 
     assert (entry.detail, entry.message, entry.succeeded) == ("keep 0", pruned.said, True)
-    assert [call["call"].rpartition("/")[2] for call in entry.calls] == [
-        "PruneReleases",
-        "RemoveSource",
-    ]
+    assert [call["call"].rpartition("/")[2] for call in entry.calls] == ["PruneReleases"]
 
 
 def test_a_dry_run_says_what_would_go_and_changes_and_records_nothing(
@@ -86,10 +86,9 @@ def test_a_dry_run_says_what_would_go_and_changes_and_records_nothing(
 ) -> None:
     pruned = services.prune_releases(site, 0, member, dry_run=True)
 
-    assert (pruned.removed, pruned.sources, pruned.dry_run) == (["r1", "r2"], ["hello"], True)
-    assert pruned.said.startswith("2 releases (r1, r2) and 1 unused source would be removed")
+    assert (pruned.removed, pruned.sources, pruned.dry_run) == (["r1", "r2"], [HELLO], True)
+    assert pruned.said.startswith("2 releases (r1, r2) with 1 source would be removed")
     tape.where(label="HelperClient.prune_releases").with_args(keep=0, dry_run=True).assert_once()
-    tape.where(label="HelperClient.remove_source").assert_never()
     assert not AuditEntry.objects.filter(action="prune-releases").exists()
 
 
@@ -124,9 +123,7 @@ def test_pruning_is_the_owners_and_not_while_a_deploy_is_at_work(
     with pytest.raises(ActionRefused, match="0 to 100"):
         services.prune_releases(site, 101, member)
 
-    at_work = Deploy.objects.create(
-        site=site, source_name="upload", sha256="0" * 64, state=Deploy.State.DEPLOYING
-    )
+    at_work = Deploy.objects.create(site=site, sha256="0" * 64, state=Deploy.State.DEPLOYING)
 
     with pytest.raises(ActionRefused, match=f"Deploy {at_work.pk} is under way"):
         services.prune_releases(site, 3, member)
@@ -155,7 +152,7 @@ def test_releases_are_pruned_through_the_api_and_from_the_sites_page(
 
     would = prune({"keep": 0, "dry_run": True}).json()
 
-    assert (would["dry_run"], would["removed"], would["sources"]) == (True, ["r1", "r2"], ["hello"])
+    assert (would["dry_run"], would["removed"], would["sources"]) == (True, ["r1", "r2"], [HELLO])
     assert would["kept"] == {"r4": "serving", "r3": "rollback"}
     assert would["freed"] == 19_300_000
 
@@ -172,11 +169,11 @@ def test_releases_are_pruned_through_the_api_and_from_the_sites_page(
 
     answered = client.post("/sites/alice/blog/prune/", {"keep": "1"}, follow=True)
 
-    assert "2 releases (r1, r2) and 1 unused source removed" in answered.text
+    assert "2 releases (r1, r2) with 1 source removed" in answered.text
     assert AuditEntry.objects.filter(action="prune-releases").count() == 2
 
 
-def test_a_deploy_leaves_releases_to_the_daemon_and_removes_the_sources_none_is_left_from(
+def test_a_deploy_leaves_its_sites_releases_and_sources_to_the_daemon(
     client: Client,
     site: Site,
     member: User,
@@ -190,31 +187,8 @@ def test_a_deploy_leaves_releases_to_the_daemon_and_removes_the_sources_none_is_
         admin_pb2.Release(id="r5", state="ready", serving=True)
     )
 
-    # The daemon has removed r1 and r2 by itself, so the hello source is
-    # left from no release, and the deploy removes it without a prune.
-
-    old_releases.releases.returns(  # type: ignore[attr-defined]
-        [
-            admin_pb2.Release(id="r5", source="/srv/site/sources/shop-3", serving=True),
-            admin_pb2.Release(id="r4", source="/srv/site/sources/shop-3"),
-            admin_pb2.Release(id="r3", source="/srv/site/sources/shop-2"),
-        ]
-    )
-
     with django_capture_on_commit_callbacks(execute=True):
         made = upload(client, secret).json()
 
     assert Deploy.objects.get(pk=made["id"]).state == Deploy.State.SERVING
     tape.where(label="HelperClient.prune_releases").assert_never()
-    tape.where(label="HelperClient.remove_source").with_args(name="hello").assert_once()
-
-    # A source that cannot be removed does not fail the deploy that found it.
-
-    old_releases.remove_source.raises(  # type: ignore[attr-defined]
-        HelperError("removing a source", Unreachable())
-    )
-
-    with django_capture_on_commit_callbacks(execute=True):
-        made = upload(client, secret).json()
-
-    assert Deploy.objects.get(pk=made["id"]).state == Deploy.State.SERVING

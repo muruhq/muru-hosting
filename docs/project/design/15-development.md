@@ -115,8 +115,8 @@ directories on the developer's machine, run as the developer's own user.
   is limited to 104 bytes on macOS.
 
 - **The helper:** the helper's project under `muructl run`, with the
-  admin socket's path, the site directory, its listening address and its
-  token in its settings, all of which a pod gives it too. The script
+  admin socket's path, its listening address and its token in its
+  settings, all of which a pod gives it too. The script
   takes the socket's path from `muructl daemon status --json`, given the
   daemon's location flags; a pod's manifest names it from where the
   helper's container mounts the daemon's run directory (section 3.1). It listens on
@@ -156,9 +156,9 @@ directories on the developer's machine, run as the developer's own user.
   else it would hand a member every directory the hub can read. `just
   deploy` does the same from the command line.
 
-- **Deploys** go through the helper's `Sources` service and the admin
-  API exactly as in a pod, since the helper and the daemon share the
-  site directory and the user.
+- **Deploys** go through the helper's proxy of the admin API exactly
+  as in a pod: the daemon stores each source in its own state
+  directory.
 
 - **Tracing:** the hub exports to the viewer on the laptop (section
   14.4). The jobs worker and the helpers are to export there too, so that

@@ -76,6 +76,30 @@ class AdminProxy:
 
         return forward
 
+    def _upload(self, method: str) -> Callable[[AsyncIterator[bytes], Any], Awaitable[bytes]]:
+        """Make the handler of a call whose requests stream, such as a source's upload.
+
+        The call is admitted before any of its stream is read, so a caller
+        without the token sends nothing on to the daemon.
+        """
+
+        path = f"/{SERVICE.full_name}/{method}"
+
+        async def forward(requests: AsyncIterator[bytes], context: Any) -> bytes:
+            await self._admit(method, b"", context)
+            call: grpc.aio.StreamUnaryMultiCallable[bytes, bytes] = self.channel().stream_unary(
+                path
+            )
+
+            try:
+                response = await call(requests, timeout=context.time_remaining())
+            except grpc.aio.AioRpcError as error:
+                await context.abort(error.code(), error.details() or "")
+
+            return response
+
+        return forward
+
     def _stream(self, method: str) -> Callable[[bytes, Any], AsyncIterator[bytes]]:
         """Make the handler of a call whose responses stream."""
 
@@ -111,10 +135,14 @@ class AdminProxy:
         handlers: dict[str, grpc.RpcMethodHandler[Any, Any]] = {}
 
         for method in SERVICE.methods:
-            if method.client_streaming:
+            if method.client_streaming and method.server_streaming:
                 continue
 
-            if method.server_streaming:
+            if method.client_streaming:
+                handlers[method.name] = grpc.stream_unary_rpc_method_handler(
+                    self._upload(method.name)
+                )
+            elif method.server_streaming:
                 handlers[method.name] = grpc.unary_stream_rpc_method_handler(
                     self._stream(method.name)
                 )

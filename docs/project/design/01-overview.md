@@ -112,7 +112,7 @@ flowchart TB
   hub --- db
   jobs --- db
   jobs -- "Kubernetes API" --> cluster
-  jobs -- "muru.admin.v1 and Sources<br/>over gRPC" --> pod1 & pod2
+  jobs -- "muru.admin.v1<br/>over gRPC" --> pod1 & pod2
   hub -- "streams, reads" --> pod1 & pod2
   visitor --> ingress --> pod1 & pod2
 ```

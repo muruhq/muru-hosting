@@ -422,9 +422,8 @@ def test_a_job_run_again_waits_for_the_run_it_started(
 ) -> None:
     deploy = Deploy.objects.create(
         site=site,
-        source_name="upload",
         sha256="0" * 64,
-        source_path="/srv/site/sources/upload",
+        stored_source="sha256:" + "0" * 64,
         release="r2",
         state=Deploy.State.RUNNING,
         before_traffic=["migrate"],

@@ -23,6 +23,7 @@ Muru closes it. The pinned Muru release is 0.1.0a42.
 | [muruhq/muru#1145](https://github.com/muruhq/muru/issues/1145) | external commands: `muructl NAME` runs `muructl-NAME`, told which `muructl` ran it, and a place for such a command's settings (in 0.1.0a40) | the command line tool as `muructl hosting` (section 16.2) |
 | [muruhq/muru#1146](https://github.com/muruhq/muru/issues/1146) | `muructl project show --json` and `muructl check --json`, with no daemon (in 0.1.0a40) | the tool reading and checking a project before an upload (section 16.5) |
 | [muruhq/muru#1147](https://github.com/muruhq/muru/issues/1147) | `muructl source pack`: a project's source as a reproducible tar file, with its digest and git state (in 0.1.0a40) | the archive the tool uploads (section 16.5) |
+| [muruhq/muru#865](https://github.com/muruhq/muru/issues/865) | `StoreSource`: the daemon stores a source archive, deploys it by its digest and removes it with the last release made from it (in 0.1.0a42) | a release's code reaching the site (section 8.1) |
 | [muruhq/muru#1157](https://github.com/muruhq/muru/issues/1157) | `keep_releases`: the daemon removes an application's older releases itself as a release takes the traffic (in 0.1.0a42) | a site's old releases (section 8.6) |
 | [muruhq/muru#146](https://github.com/muruhq/muru/issues/146) | the admin API over TCP with tokens and roles | stage 1: replaces the helper's proxy |
 | [muruhq/muru#148](https://github.com/muruhq/muru/issues/148) | the controller split from where the processes run | stage 1: the supervisor in the site's container |
@@ -47,16 +48,15 @@ the code works around also has an issue in this repository with the
 `workaround` label, which says where the workaround is and what to change
 once Muru closes the gap.
 
-Items 2, 3, 7 to 11, 14 to 18, 21 and 22 are closed, and say what
+Items 1, 2, 3, 7 to 11, 14 to 18, 21 and 22 are closed, and say what
 replaced them;
 their numbers are kept, since issues here name them.
 
-1. **Deploying from an uploaded archive through the admin API.** `Deploy`
-   takes a directory on the node, so a remote caller has no way to give a
-   release its code. The helper's `Sources` service stands in (section
-   4.3). [muruhq/muru#865](https://github.com/muruhq/muru/issues/865),
-   in 0.1.0a42 as `StoreSource` and a deploy's `stored_source`, which
-   the hub does not use yet (#35 here).
+1. **Deploying from an uploaded archive through the admin API.**
+   Closed: the hub stores a release's source with `StoreSource` and
+   deploys it by its digest, and the helper's `Sources` service is gone
+   (sections 4.3 and 8.1, ADR 0003,
+   [muruhq/muru#865](https://github.com/muruhq/muru/issues/865)).
 
 2. **Release metadata.** Closed: `DeployRequest` and `Release` carry
    `metadata`, which the hub fills from its deploy (section 8.3).

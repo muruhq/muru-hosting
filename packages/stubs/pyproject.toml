@@ -1,12 +1,12 @@
 # The gRPC stubs the hub and the site helper share: Muru's admin API,
-# generated from the `.proto` file of the pinned Muru release, and the
-# helper's own Sources service. `just stubs` writes everything under
-# src/muruhosting_stubs/ but its __init__.py; none of it is edited by hand.
+# generated from the `.proto` file of the pinned Muru release. `just stubs`
+# writes everything under src/muruhosting_stubs/ but its __init__.py; none
+# of it is edited by hand.
 
 [project]
 name = "muru-hosting-stubs"
 version = "0"   # a proof of concept with no releases
-description = "Generated gRPC stubs for muru.admin.v1 and muruhosting.site.v1"
+description = "Generated gRPC stubs for muru.admin.v1"
 license = "Apache-2.0"
 requires-python = ">=3.15"
 dependencies = [

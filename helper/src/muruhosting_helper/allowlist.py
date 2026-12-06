@@ -42,6 +42,7 @@ READING = frozenset(
         "GetCommandRun",
         "TailCommandRun",
         "ListConditions",
+        "ListStoredSources",
     }
 )
 
@@ -68,6 +69,7 @@ CHANGING = frozenset(
         "RestartRelease",
         "CancelRestart",
         "Debug",
+        "StoreSource",
     }
 )
 

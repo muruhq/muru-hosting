@@ -4,15 +4,17 @@ A release is the daemon's: its record, environment, bytecode and logs go
 with `PruneReleases`, which never takes the release that serves, the one a
 rollback restores, or one that is running or in a rollout. The site's
 daemon also prunes by itself to its `keep_releases` each time a release
-takes the traffic. A source is the helper's, an unpacked directory beneath
-the site's own, and is removed once no release the daemon still has was
-made from it (specification section 8.6).
+takes the traffic. The daemon stores each release's source too, and
+removes it with the last release made from it (specification section
+8.6).
 """
 
 from __future__ import annotations
 
-from collections.abc import Set
+from collections.abc import Iterable, Set
 from dataclasses import dataclass, field
+
+from muruhosting_stubs.muru.admin.v1 import admin_pb2
 
 from hub.hosting.helper import HelperClient
 
@@ -51,7 +53,7 @@ class Pruned:
             else "No releases"
         )
         sources = (
-            f" and {len(self.sources)} unused source{'s' if len(self.sources) != 1 else ''}"
+            f" with {len(self.sources)} source{'s' if len(self.sources) != 1 else ''}"
             if self.sources
             else ""
         )
@@ -71,20 +73,16 @@ def megabytes(size: int) -> str:
 
 
 def prune(helper: HelperClient, keep: int, dry_run: bool = False) -> Pruned:
-    """Remove a site's releases beyond the newest `keep`, and the sources that leaves unused.
+    """Remove a site's releases beyond the newest `keep`, and say which sources went with them.
 
-    The daemon decides which releases go. A source goes when no release the
-    daemon still has names its directory. With `dry_run` nothing is
-    changed, and the answer is what would go.
+    The daemon decides which releases go, and removes a source with the
+    last release made from it. With `dry_run` nothing is changed, and the
+    answer is what would go.
     """
 
+    held = helper.stored_sources().sources
     report = helper.prune_releases(keep, dry_run)
     gone = {release.id for release in report.removed if not release.error}
-    unused = _unused_sources(helper, gone)
-
-    if not dry_run:
-        for name in unused:
-            helper.remove_source(name)
 
     return Pruned(
         keep=keep,
@@ -92,32 +90,22 @@ def prune(helper: HelperClient, keep: int, dry_run: bool = False) -> Pruned:
         removed=sorted(gone, key=_number),
         left={release.id: release.error for release in report.removed if release.error},
         kept={release.id: release.why for release in report.kept},
-        sources=unused,
+        sources=_left_from(held, gone),
         freed=report.freed,
     )
 
 
-def remove_unused_sources(helper: HelperClient) -> list[str]:
-    """Remove the sources no release of the site is left from, and name them.
+def _left_from(held: Iterable[admin_pb2.StoredSource], gone: Set[str]) -> list[str]:
+    """Name the stored sources that every release made from is among those `gone`."""
 
-    The daemon prunes its releases itself, and the sources of those it
-    removed are left to the hub, since they are the helper's.
-    """
+    def release_id(name: str) -> str:
+        return name.rpartition("@")[2]
 
-    unused = _unused_sources(helper)
-
-    for name in unused:
-        helper.remove_source(name)
-
-    return unused
-
-
-def _unused_sources(helper: HelperClient, gone: Set[str] = frozenset()) -> list[str]:
-    """Name the sources that no release the daemon has, beyond those in `gone`, was made from."""
-
-    remaining = {release.source for release in helper.releases() if release.id not in gone}
-
-    return [source.name for source in helper.sources() if source.path not in remaining]
+    return [
+        source.digest
+        for source in held
+        if source.releases and {release_id(name) for name in source.releases} <= gone
+    ]
 
 
 def _number(release: str) -> tuple[int, str]:

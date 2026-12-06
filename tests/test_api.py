@@ -171,7 +171,14 @@ def test_an_uploaded_archive_is_kept_deployed_and_recorded(
     assert (settings.DATA_DIR / "archives" / f"{SHA256}.source").read_bytes() == ARCHIVE
 
     assert (deploy.state, deploy.release, deploy.hold) == (Deploy.State.HELD, "r2", True)
-    assert deploy.source_name == f"upload-{SHA256[:12]}"
+    assert deploy.stored_source == "sha256:" + "0" * 64
+
+    # The archive came gzipped, and the daemon takes the tar file inside it.
+
+    plain = gzip.decompress(ARCHIVE)
+    tape.where(label="HelperClient.store_source").with_args(
+        digest="sha256:" + hashlib.sha256(plain).hexdigest(), size=len(plain)
+    ).assert_once()
     tape.where(label="HelperClient.deploy").with_args(
         metadata={
             "description": "Try it",
@@ -234,6 +241,33 @@ def test_a_tar_archive_is_taken_gzipped_or_not_however_it_arrives(tmp_path: Path
 
     with pytest.raises(ActionRefused, match="not a tar archive"):
         archives.receive(tmp_path, [text], hashlib.sha256(text).hexdigest(), 1 << 20)
+
+
+def test_a_kept_archive_goes_to_a_site_as_the_plain_tar_file_inside_it(tmp_path: Path) -> None:
+    plain = b"a tar file, as far as the hub looks" * 100
+    gzipped = tmp_path / "gzipped.source"
+    gzipped.write_bytes(gzip.compress(plain, mtime=0))
+    unzipped = tmp_path / "plain.source"
+    unzipped.write_bytes(plain)
+
+    for path in (gzipped, unzipped):
+        source = archives.source_of(path, len(plain))
+
+        assert (source.digest, source.size) == (
+            "sha256:" + hashlib.sha256(plain).hexdigest(),
+            len(plain),
+        )
+        assert b"".join(source.chunks()) == plain
+
+    # What the site would refuse as too large, and a broken gzip, go no further.
+
+    with pytest.raises(ActionRefused, match="larger than the 100 bytes the site takes"):
+        archives.source_of(gzipped, 100)
+
+    gzipped.write_bytes(gzip.compress(plain, mtime=0)[:-20])
+
+    with pytest.raises(ActionRefused, match="cannot be read"):
+        archives.source_of(gzipped, len(plain))
 
 
 def test_an_archive_larger_than_the_hub_takes_is_refused(

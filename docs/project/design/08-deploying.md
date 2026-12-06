@@ -22,6 +22,17 @@ webhooks.
   job has sent it to the site, and checks its digest and its size
   against a limit that is a setting.
 
+- **The site's daemon stores the source.** The deploy job sends the
+  archive through the helper's proxy with `StoreSource`, as the plain
+  tar file the daemon takes: one that came gzipped is sent as the tar
+  file inside it, and refused when that is larger than the daemon's
+  `max_source_size`. The daemon checks the digest before it unpacks
+  anything, keeps the files read-only in its state directory, and
+  answers with the digest, which the deploy records and names to
+  `PlanDeploy` and `Deploy`. Storing an archive the daemon already holds
+  answers with the source it has, so a job run again does no harm
+  (ADR 0003).
+
 - **What the code is** comes with it: the commit, the branch, whether
   the tree had uncommitted changes, and a description. The hub takes
   these as stated by the caller, except from a trusted publisher, whose
@@ -67,7 +78,7 @@ sequenceDiagram
   Hub->>Hub: check the token, the role and the site's policy
   Hub->>Jobs: deploy job (site, archive)
   Hub-->>Tool: the deploy, to follow
-  Jobs->>H: UploadSource
+  Jobs->>H: StoreSource
   Jobs->>H: PlanDeploy (refused: fail with Muru's reason)
   Jobs->>H: Deploy held, then WaitRelease
   H->>D: build the environment, run before_fork gates, start
@@ -80,8 +91,7 @@ sequenceDiagram
     Jobs->>Hub: wait for a member to approve
   end
   Hub-->>Tool: each step, then serving or failed
-  D->>D: remove the releases beyond keep_releases
-  Jobs->>H: RemoveSource for sources no release uses
+  D->>D: remove the releases beyond keep_releases, and their sources
 ```
 
 - The upload is answered once the archive is stored and the job is
@@ -222,8 +232,8 @@ PyPI's trusted publishing works. It is added after deploys with a token.
 ## 8.6 Old releases and their sources
 
 Every deploy leaves a release on the site: the daemon's record of it, its
-environment, bytecode and log, and the helper's unpacked copy of its
-source. Removing them is a prune.
+environment, bytecode and log, and the source it stored for it. Removing
+them is a prune.
 
 - **The daemon decides which releases go.** A prune keeps a number of
   the newest releases that have not failed. The daemon never takes the
@@ -237,14 +247,11 @@ source. Removing them is a prune.
   gone, however the release was deployed. A site inside a storage limit
   does not fill, and the hub asks for nothing.
 
-- **A source goes when no release is left from it.** The hub lists the
-  releases the daemon still has and the sources the helper keeps
-  (`ListSources`), and removes each source whose directory no remaining
-  release names (`RemoveSource`). It does so at the end of each deploy,
-  for the releases the daemon has removed by then, and after a prune by
-  hand. A source that cannot be removed does not fail the deploy. Two
-  deploys of the same archive share a source, which stays while either
-  release does.
+- **A source goes with the last release made from it.** The daemon
+  removes it, so the hub removes nothing. Two deploys of the same
+  archive share a source, which stays while either release does. A
+  prune says which sources went, or would, from the daemon's list of
+  them (`ListStoredSources`) and the releases each was made from.
 
 - **By hand it is the owner's and an admin's,** from the site's page,
   the API and the command line tool, with `PruneReleases` and the

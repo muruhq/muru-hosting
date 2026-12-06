@@ -1,48 +1,48 @@
 """The hub's client for a site's helper.
 
 Everything the hub does to a site's daemon goes through here: the calls of
-muru.admin.v1 that the helper proxies, and its own Sources service
-(specification section 4). When Muru's admin listener replaces the helper,
-only the Sources calls and the address change.
+muru.admin.v1 that the helper proxies (specification section 4). When
+Muru's admin listener replaces the helper, only the address changes.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from types import TracebackType
 from typing import Self
 
 import grpc
 from muruhosting_stubs.muru.admin.v1 import admin_pb2, admin_pb2_grpc
-from muruhosting_stubs.muruhosting.site.v1 import sources_pb2, sources_pb2_grpc
 
 from hub.hosting.models import APP
 from hub.tracing import observed
-
-CHUNK = 256 * 1024
 
 # How long a call that only reads or records may take. Calls that wait for
 # a release say how long themselves.
 
 TIMEOUT = 15.0
 
-# How long removing releases or a source may take: environments and
-# sources are directories of many files.
+# How long removing releases may take: environments and sources are
+# directories of many files.
 
 PRUNE_TIMEOUT = 120.0
 
+# How long storing a source may take: the archive is sent, then checked
+# and unpacked before the daemon answers.
 
-# The client's calls that change a site, each with the call it makes of the
-# helper: one of muru.admin.v1's, or the helper's own for a source. The audit
-# log names these (specification section 5.7); the rest only read.
+STORE_TIMEOUT = 300.0
+
+
+# The client's calls that change a site, each with the call of
+# muru.admin.v1 it makes through the helper. The audit log names these
+# (specification section 5.7); the rest only read.
 
 CHANGES = {
     "apply_config": "muru.admin.v1.Admin/ApplyConfig",
-    "upload_source": "muruhosting.site.v1.Sources/UploadSource",
+    "store_source": "muru.admin.v1.Admin/StoreSource",
     "deploy": "muru.admin.v1.Admin/Deploy",
     "drain": "muru.admin.v1.Admin/DrainRelease",
     "prune_releases": "muru.admin.v1.Admin/PruneReleases",
-    "remove_source": "muruhosting.site.v1.Sources/RemoveSource",
     "rollback": "muru.admin.v1.Admin/Rollback",
     "promote": "muru.admin.v1.Admin/PromoteRelease",
     "restart": "muru.admin.v1.Admin/RestartRelease",
@@ -93,7 +93,6 @@ class HelperClient:
 
         self._channel = grpc.insecure_channel(address)
         self._admin = admin_pb2_grpc.AdminStub(self._channel)
-        self._sources = sources_pb2_grpc.SourcesStub(self._channel)
 
     def __enter__(self) -> Self:
         return self
@@ -139,29 +138,57 @@ class HelperClient:
 
         return report
 
-    @observed(label="helper.upload_source", category="external", capture="none")
-    def upload_source(self, name: str, sha256: str, commit: str, archive: bytes) -> str:
-        """Upload a source archive, and return its directory as the daemon reads it."""
+    @observed(label="helper.store_source", category="external", capture="none")
+    def store_source(
+        self, digest: str, size: int, chunks: Iterable[bytes], packed_from: str = ""
+    ) -> admin_pb2.StoredSource:
+        """Have the daemon store a source archive, a plain tar file, by its digest.
 
-        def messages() -> Iterator[sources_pb2.UploadSourceRequest]:
-            yield sources_pb2.UploadSourceRequest(
-                header=sources_pb2.UploadSourceHeader(name=name, sha256=sha256, commit=commit)
+        `digest` is `sha256:` and the archive's SHA-256, `size` its length,
+        and `chunks` its bytes in order. The daemon checks the digest before
+        it unpacks anything, and answers with the source it holds, which a
+        source it already held is too. `packed_from` says where the archive
+        was made, for whoever reads the daemon's list of sources.
+        """
+
+        def messages() -> Iterator[admin_pb2.StoreSourceRequest]:
+            yield admin_pb2.StoreSourceRequest(
+                header=admin_pb2.StoreSourceHeader(
+                    app=APP, digest=digest, size=size, packed_from=packed_from
+                )
             )
 
-            for start in range(0, len(archive), CHUNK):
-                yield sources_pb2.UploadSourceRequest(chunk=archive[start : start + CHUNK])
+            for chunk in chunks:
+                yield admin_pb2.StoreSourceRequest(chunk=chunk)
 
         try:
-            source = self._sources.UploadSource(messages(), metadata=self._metadata, timeout=300)
+            stored: admin_pb2.StoredSource = self._admin.StoreSource(
+                messages(), metadata=self._metadata, timeout=STORE_TIMEOUT
+            )
         except grpc.RpcError as error:
-            raise HelperError("uploading the source", error) from error
+            raise HelperError("storing the source", error) from error
 
-        return str(source.path)
+        return stored
+
+    @observed(label="helper.stored_sources", category="external", capture="none")
+    def stored_sources(self) -> admin_pb2.ListStoredSourcesResponse:
+        """List the sources the daemon holds for the site, with the largest it takes."""
+
+        try:
+            listed: admin_pb2.ListStoredSourcesResponse = self._admin.ListStoredSources(
+                admin_pb2.ListStoredSourcesRequest(app=APP),
+                metadata=self._metadata,
+                timeout=TIMEOUT,
+            )
+        except grpc.RpcError as error:
+            raise HelperError("listing the site's sources", error) from error
+
+        return listed
 
     @observed(label="helper.plan_deploy", category="external", capture="none")
     def plan_deploy(
         self,
-        source_path: str,
+        stored_source: str,
         env: dict[str, str],
         hold: bool = False,
         metadata: dict[str, str] | None = None,
@@ -170,7 +197,7 @@ class HelperClient:
 
         try:
             plan: admin_pb2.DeployPlan = self._admin.PlanDeploy(
-                self._deploy_request(source_path, env, hold, metadata),
+                self._deploy_request(stored_source, env, hold, metadata),
                 metadata=self._metadata,
                 timeout=TIMEOUT,
             )
@@ -182,20 +209,20 @@ class HelperClient:
     @observed(label="helper.deploy", category="external", capture="none")
     def deploy(
         self,
-        source_path: str,
+        stored_source: str,
         env: dict[str, str],
         release: str,
         hold: bool = False,
         metadata: dict[str, str] | None = None,
     ) -> admin_pb2.Release:
-        """Create a release from a source, with the id given, without waiting for it.
+        """Create a release from a stored source, with the id given, without waiting for it.
 
         With `hold` the release is started and traffic is left where it is.
         `metadata` is kept with the release: where its code came from, such
         as its `commit` and a `description`.
         """
 
-        request = self._deploy_request(source_path, env, hold, metadata)
+        request = self._deploy_request(stored_source, env, hold, metadata)
         request.release = release
 
         try:
@@ -300,32 +327,6 @@ class HelperClient:
             raise HelperError("removing old releases", error) from error
 
         return report
-
-    @observed(label="helper.sources", category="external", capture="none")
-    def sources(self) -> list[sources_pb2.Source]:
-        """List the source directories the site's helper keeps, oldest first."""
-
-        try:
-            response = self._sources.ListSources(
-                sources_pb2.ListSourcesRequest(), metadata=self._metadata, timeout=TIMEOUT
-            )
-        except grpc.RpcError as error:
-            raise HelperError("listing the site's sources", error) from error
-
-        return list(response.sources)
-
-    @observed(label="helper.remove_source", category="external", capture="none")
-    def remove_source(self, name: str) -> None:
-        """Remove one of the site's source directories."""
-
-        try:
-            self._sources.RemoveSource(
-                sources_pb2.RemoveSourceRequest(name=name),
-                metadata=self._metadata,
-                timeout=PRUNE_TIMEOUT,
-            )
-        except grpc.RpcError as error:
-            raise HelperError(f"removing the source {name}", error) from error
 
     @observed(label="helper.rollback", category="external", capture="none")
     def rollback(self) -> admin_pb2.Release:
@@ -591,7 +592,7 @@ class HelperClient:
 
     def _deploy_request(
         self,
-        source_path: str,
+        stored_source: str,
         env: dict[str, str],
         hold: bool = False,
         metadata: dict[str, str] | None = None,
@@ -602,7 +603,7 @@ class HelperClient:
 
         return admin_pb2.DeployRequest(
             app=APP,
-            source=source_path,
+            stored_source=stored_source,
             hold=hold,
             env=[admin_pb2.EnvEntry(name=name, value=value) for name, value in sorted(env.items())],
             metadata=metadata or {},
