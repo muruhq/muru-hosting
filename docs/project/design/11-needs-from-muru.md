@@ -11,7 +11,7 @@ maintained.
 This section is the list of what the design takes from Muru, and of what
 Muru lacks. It is kept current: a gap found in the work is added here and
 filed in Muru's tracker in the same change, and an entry is updated when
-Muru closes it. The pinned Muru release is 0.1.0a40.
+Muru closes it. The pinned Muru release is 0.1.0a42.
 
 ## 11.1 Muru issues the design builds on
 
@@ -46,13 +46,15 @@ the code works around also has an issue in this repository with the
 `workaround` label, which says where the workaround is and what to change
 once Muru closes the gap.
 
-Items 2, 3, 7 to 11 and 14 to 18 are closed, and say what replaced them;
+Items 2, 3, 7 to 11, 14 to 18 and 21 are closed, and say what replaced them;
 their numbers are kept, since issues here name them.
 
 1. **Deploying from an uploaded archive through the admin API.** `Deploy`
    takes a directory on the node, so a remote caller has no way to give a
    release its code. The helper's `Sources` service stands in (section
-   4.3). [muruhq/muru#865](https://github.com/muruhq/muru/issues/865).
+   4.3). [muruhq/muru#865](https://github.com/muruhq/muru/issues/865),
+   in 0.1.0a42 as `StoreSource` and a deploy's `stored_source`, which
+   the hub does not use yet (#35 here).
 
 2. **Release metadata.** Closed: `DeployRequest` and `Release` carry
    `metadata`, which the hub fills from its deploy (section 8.3).
@@ -146,30 +148,33 @@ their numbers are kept, since issues here name them.
     the daemon
     ([muruhq/muru#1151](https://github.com/muruhq/muru/issues/1151)).
     The hub's API reads a source archive from the request's body itself,
-    and raises the limit on a body for every path to let it through
-    (section 2.6.1; #58 here).
+    and raises the limit on a body and the deadline for every path to
+    let it through (section 2.6.1; #58 here).
     [muruhq/muru#1154](https://github.com/muruhq/muru/issues/1154)
     widens it: one table in the project for the request settings of
     some of an application's paths, of which the upload is the first
-    use.
+    use. Both are in 0.1.0a41, which the hub does not use yet.
 
 20. **A node's limits on a request are defaults a release can exceed,**
     since Muru takes a release's own body limit and timeouts ahead of
     its host's and the node's. A site runs code that is not the
     platform's, so it needs ceilings a project's settings cannot pass
     ([muruhq/muru#1153](https://github.com/muruhq/muru/issues/1153);
-    #59 here). Nothing bounds them until then.
+    #59 here). Muru's operator limits are caps from 0.1.0a41, which the
+    site's daemon configuration does not set yet.
 
 21. **`muructl check` given a relative project directory does not find
-    the project's own modules**
-    ([muruhq/muru#1156](https://github.com/muruhq/muru/issues/1156)).
-    The tool names a project to `muructl` by its whole path (#67 here).
+    the project's own modules.** Closed in 0.1.0a41. The tool still
+    names a project to `muructl` by its whole path, for its messages and
+    for an older `muructl` (section 16.8,
+    [muruhq/muru#1156](https://github.com/muruhq/muru/issues/1156)).
 
 22. **The daemon keeps every release until it is asked to prune.** A
     hosted site has nobody to ask, so the hub prunes after each deploy
     that serves (section 8.6)
     ([muruhq/muru#1157](https://github.com/muruhq/muru/issues/1157);
-    #74 here).
+    #74 here). The daemon's `keep_releases` is in 0.1.0a42, which the
+    site's daemon configuration does not set yet (#75 here).
 
 ## 11.3 Needed for stage 1
 

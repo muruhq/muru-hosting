@@ -422,13 +422,13 @@ steps = [10, 50]
         let before = "# The shop.\n[project]\nname = \"shop\"\n\n[tool.muru]\nentrypoint = \"shop:app\"\n";
         fs::write(dir.path().join(PYPROJECT), before).unwrap();
 
-        let path = link(dir.path(), "acme/shop", Some("http://127.0.0.1:9080/"), None).unwrap();
+        let path = link(dir.path(), "acme/shop", Some("http://127.0.0.1:7080/"), None).unwrap();
         link(dir.path(), "acme/shop-staging", None, Some("staging")).unwrap();
         let after = fs::read_to_string(&path).unwrap();
 
         assert!(after.starts_with(before));
         assert!(
-            after.contains("[tool.muru-hosting]\nhub = \"http://127.0.0.1:9080\"\nsite = \"acme/shop\"\n")
+            after.contains("[tool.muru-hosting]\nhub = \"http://127.0.0.1:7080\"\nsite = \"acme/shop\"\n")
         );
         assert!(after.contains("[tool.muru-hosting.targets.staging]\nsite = \"acme/shop-staging\"\n"));
 

@@ -298,7 +298,8 @@ runs it. Run that way, its help and its errors name `muructl hosting`.
   stopping when it fails. The Muru the site runs is compared with that
   `muructl` and a difference is a warning. With no `muructl`, or one
   older than 0.1.0a40, the deploy stops and says so. The project is
-  named to `muructl` by its whole path (muruhq/muru#1156; #67).
+  named to `muructl` by its whole path, which messages name and which a
+  `muructl` before 0.1.0a41 needs (muruhq/muru#1156).
 
 - **A deploy's source** is the tar file `muructl source pack` writes,
   sent from its file as it is. Where it came from is what that command

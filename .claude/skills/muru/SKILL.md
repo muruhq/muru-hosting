@@ -2,7 +2,7 @@
 name: muru
 description: Develop, deploy, test and debug this project's Python web application under Muru: releases, traffic, rollouts, events, logs and worker stacks, through the muru MCP tools or muructl --json.
 metadata:
-  muructl-version: "0.1.0-alpha.40"
+  muructl-version: "0.1.0-alpha.42"
   content-hash: "sha256:2e9bf2948ef8f5f7bff71daf2f3cd4190df34209f7c24e9400d253c85a64463b"
 ---
 

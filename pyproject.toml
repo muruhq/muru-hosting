@@ -30,7 +30,7 @@ dev = [
     "ruff>=0.9",
     "types-docutils>=0.21",
     # The Muru release the stubs, the MCP server and the skill come from.
-    "muructl==0.1.0a40",
+    "muructl==0.1.0a42",
     "pytest>=9.2.0",
     "pytest-django>=4.14.0",
     "django-stubs>=6.1.2",
@@ -66,8 +66,12 @@ handoff = "asgi"
 # refuse at the edge. The hub's own limit, HUB_MAX_ARCHIVE_BYTES, is the
 # same size by default and is what a caller is told of. The limit is
 # raised for every path only because a project under `muructl serve` has
-# no upload routes to raise it for one (muruhq/muru#1151; #58 here).
+# no upload routes to raise it for one (muruhq/muru#1151; #58 here). The
+# deadline is Muru's earlier default of five minutes, where its default is
+# now one minute, so that a large archive on a slow link still arrives
+# before the hub must answer.
 max_body_size = "100MB"
+timeouts = { request_deadline = "5m" }
 
 # Deferred imports, through unwrapt: a module names the imports to defer in
 # its own `__lazy_modules__`, and a `[tool.unwrapt.lazy_modules]` table in
@@ -80,8 +84,9 @@ lazy_imports = true
 # run without Muru finds the same database as the run, its jobs worker and
 # its declared commands.
 
-# The ports keep clear of Muru's defaults (8080, 8081 and 8443), which a
-# developer's own daemon or another run is likely to hold.
+# The ports keep clear of Muru's defaults, which a developer's own daemon
+# or another run is likely to hold: 8080, 8443 and a dashboard on 8081 for
+# a run, and 9080, 9443 and a dashboard on 8090 for a user daemon.
 
 # Tracing is on for every development run, where the debug toolbar shows
 # each request's tree and queries, and off elsewhere unless a deployment
@@ -92,9 +97,9 @@ lazy_imports = true
 # is on for development runs alone (specification section 14.7).
 
 [tool.muru.run]
-port = 9080
-https_port = 9443
-dashboard = "127.0.0.1:9081"
+port = 7080
+https_port = 7443
+dashboard = "127.0.0.1:7081"
 toolbar = true
 data_dir = ".muru-hosting/hub"
 reload_include = ["**/*.html", "**/*.css"]

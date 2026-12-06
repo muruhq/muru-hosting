@@ -225,7 +225,9 @@ deploy token may call:
   refused, leaving nothing, when it is neither form, when its digest is not
   the one given, and beyond `HUB_MAX_ARCHIVE_BYTES` (100MB by default),
   which is answered 413. The hub's `[tool.muru]` table raises Muru's own
-  limit on a request's body to the same size. The answer is 202 with the
+  limit on a request's body to the same size, and its deadline for an
+  answer to five minutes, so that a large archive on a slow link
+  arrives. The answer is 202 with the
   deploy, where to ask for it and where to follow it.
 
 - **Following a deploy** reads the hub's record of it, since its early

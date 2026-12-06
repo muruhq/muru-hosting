@@ -61,9 +61,13 @@ if not SECRET_KEY:
 
     SECRET_KEY = "development-only-not-a-secret"
 
+# By default the names a development run answers to: `.localhost` takes in
+# `muru-hosting.localhost`, where Muru shows and opens a run, and every
+# other name beneath `localhost`, which all name this machine.
+
 ALLOWED_HOSTS = [
     host.strip()
-    for host in os.environ.get("HUB_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+    for host in os.environ.get("HUB_ALLOWED_HOSTS", "localhost,.localhost,127.0.0.1").split(",")
     if host.strip()
 ]
 
@@ -179,7 +183,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Where the hub itself answers, for links to it from outside, and the hello
 # site's project, which every new site is given (section 7.2).
 
-HUB_URL = os.environ.get("HUB_URL", "http://127.0.0.1:9080")
+HUB_URL = os.environ.get("HUB_URL", "http://127.0.0.1:7080")
 HELLO_SITE_DIR = BASE_DIR / "hello"
 
 # Jobs: Django's tasks framework on the database, run by `manage.py

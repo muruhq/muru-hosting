@@ -440,4 +440,4 @@ def test_the_description_names_every_call_the_hub_answers(client: Client) -> Non
     assert served["openapi"].startswith("3.1")
     assert set(served["paths"]) == routes == {call.path for call in description.CALLS}
     assert served["paths"]["/sites/{owner}/{name}/deploys"]["post"]["x-deploy-token"] is True
-    assert served["servers"] == [{"url": "http://127.0.0.1:9080/api/v1"}]
+    assert served["servers"] == [{"url": "http://127.0.0.1:7080/api/v1"}]

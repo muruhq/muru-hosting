@@ -34,9 +34,9 @@ impl Context {
             bail!("{} is not a directory", dir.display());
         }
 
-        // The whole path, since the project is named to muructl, whose
-        // check loses a relative one (muruhq/muru#1156; #67 in this
-        // repository).
+        // The whole path, which messages name plainly wherever the tool
+        // runs from, and which a muructl older than 0.1.0a41 needs to check
+        // the project.
 
         let dir = dir
             .canonicalize()

@@ -25,7 +25,7 @@ def test_registering_a_site_deploys_the_hello_site_in_order(site: Site, tape: Ta
     assert deploy.source_name.startswith("hello-")
     assert deploy.env == {
         "HELLO_SITE": "alice/blog",
-        "HELLO_HUB_URL": "http://127.0.0.1:9080/sites/alice/blog/",
+        "HELLO_HUB_URL": "http://127.0.0.1:7080/sites/alice/blog/",
     }
 
 

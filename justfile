@@ -31,7 +31,7 @@ lint:
 test *args:
     uv run pytest "$@"
 
-# Run the hub under Muru at http://127.0.0.1:9080/ without its jobs worker, migrating its database first; arguments go to muructl run, as in `just hub --open`
+# Run the hub under Muru at http://127.0.0.1:7080/ without its jobs worker, migrating its database first; arguments go to muructl run, as in `just hub --open`
 hub *args: migrate
     {{dev}} uv run muructl run --no-services "$@"
 
@@ -74,7 +74,7 @@ deploy site path *args:
     cargo build --quiet --manifest-path cli/Cargo.toml
     token=$({{dev}} uv run python manage.py deploy_token "$site" --name "just deploy")
     MURU_HOSTING_TOKEN="$token" MURUCTL="$PWD/.venv/bin/muructl" cli/target/debug/muru-hosting \
-        --hub "${HUB_URL:-http://127.0.0.1:9080}" --site "$site" -C "$path" deploy "$@"
+        --hub "${HUB_URL:-http://127.0.0.1:7080}" --site "$site" -C "$path" deploy "$@"
 
 # Run the command line tool as built from cli/, as in `just cli whoami`
 cli *args:

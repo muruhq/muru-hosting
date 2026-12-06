@@ -299,7 +299,7 @@ the pre-commit hook, and inserts the missing blank lines with `--fix`.
 | `just bootstrap` | Create the development environment and install the git hooks |
 | `just lint` | ruff, mypy and the repository text checks |
 | `just test` | The hub's tests, on SQLite unless `DATABASE_URL` names Postgres |
-| `just dev ARGS` | Run the hub under Muru at http://127.0.0.1:9080/ with the development settings and its jobs worker, a service Muru runs beside it, migrating its database first; arguments go to `muructl run`, as in `just dev --open` |
+| `just dev ARGS` | Run the hub under Muru at http://127.0.0.1:7080/ with the development settings and its jobs worker, a service Muru runs beside it, migrating its database first; arguments go to `muructl run`, as in `just dev --open` |
 | `just hub ARGS` | The same without the jobs worker, so nothing is deployed |
 | `just worker` | Run the hub's jobs worker on its own, beside `just hub` |
 | `just migrate` | Apply the hub's migrations with its declared `migrate` command |

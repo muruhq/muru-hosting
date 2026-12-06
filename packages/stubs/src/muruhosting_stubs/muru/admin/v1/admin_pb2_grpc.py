@@ -289,6 +289,31 @@ class AdminStub:
                 request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PruneLogsRequest.SerializeToString,
                 response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PruneLogsResponse.FromString,
                 _registered_method=True)
+        self.ListCertificates = channel.unary_unary(
+                '/muru.admin.v1.Admin/ListCertificates',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListCertificatesRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListCertificatesResponse.FromString,
+                _registered_method=True)
+        self.PutCertificate = channel.unary_unary(
+                '/muru.admin.v1.Admin/PutCertificate',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PutCertificateRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PutCertificateResponse.FromString,
+                _registered_method=True)
+        self.RemoveCertificate = channel.unary_unary(
+                '/muru.admin.v1.Admin/RemoveCertificate',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveCertificateRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveCertificateResponse.FromString,
+                _registered_method=True)
+        self.StoreSource = channel.stream_unary(
+                '/muru.admin.v1.Admin/StoreSource',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.StoreSourceRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.StoredSource.FromString,
+                _registered_method=True)
+        self.ListStoredSources = channel.unary_unary(
+                '/muru.admin.v1.Admin/ListStoredSources',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListStoredSourcesRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListStoredSourcesResponse.FromString,
+                _registered_method=True)
         self.ListCache = channel.unary_unary(
                 '/muru.admin.v1.Admin/ListCache',
                 request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListCacheRequest.SerializeToString,
@@ -790,6 +815,42 @@ class AdminServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ListCertificates(self, request, context):
+        """The certificates of the daemon's store and those its hosts and listeners serve.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def PutCertificate(self, request, context):
+        """Issue a certificate into the store for the names given, or put a certificate and its key there.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RemoveCertificate(self, request, context):
+        """Remove a certificate from the store, refused while a host or listener names it.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def StoreSource(self, request_iterator, context):
+        """Store a source archive: a plain tar, as muructl source pack writes it, with its SHA-256.
+        The first message names it; the archive's bytes follow in order.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListStoredSources(self, request, context):
+        """The sources the daemon holds, each with what it takes and the releases that use it.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def ListCache(self, request, context):
         """The daemon's re-creatable data.
         """
@@ -1247,6 +1308,31 @@ def add_AdminServicer_to_server(servicer, server):
                     servicer.PruneLogs,
                     request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PruneLogsRequest.FromString,
                     response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PruneLogsResponse.SerializeToString,
+            ),
+            'ListCertificates': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListCertificates,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListCertificatesRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListCertificatesResponse.SerializeToString,
+            ),
+            'PutCertificate': grpc.unary_unary_rpc_method_handler(
+                    servicer.PutCertificate,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PutCertificateRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PutCertificateResponse.SerializeToString,
+            ),
+            'RemoveCertificate': grpc.unary_unary_rpc_method_handler(
+                    servicer.RemoveCertificate,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveCertificateRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveCertificateResponse.SerializeToString,
+            ),
+            'StoreSource': grpc.stream_unary_rpc_method_handler(
+                    servicer.StoreSource,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.StoreSourceRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.StoredSource.SerializeToString,
+            ),
+            'ListStoredSources': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListStoredSources,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListStoredSourcesRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListStoredSourcesResponse.SerializeToString,
             ),
             'ListCache': grpc.unary_unary_rpc_method_handler(
                     servicer.ListCache,
@@ -2756,6 +2842,141 @@ class Admin:
             '/muru.admin.v1.Admin/PruneLogs',
             muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PruneLogsRequest.SerializeToString,
             muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PruneLogsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListCertificates(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/ListCertificates',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListCertificatesRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListCertificatesResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def PutCertificate(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/PutCertificate',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PutCertificateRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PutCertificateResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RemoveCertificate(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/RemoveCertificate',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveCertificateRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveCertificateResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StoreSource(request_iterator,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.stream_unary(
+            request_iterator,
+            target,
+            '/muru.admin.v1.Admin/StoreSource',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.StoreSourceRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.StoredSource.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListStoredSources(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/ListStoredSources',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListStoredSourcesRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListStoredSourcesResponse.FromString,
             options,
             channel_credentials,
             insecure,
