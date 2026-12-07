@@ -136,6 +136,14 @@ def test_a_canary_is_started_and_controlled_through_the_api(
     assert post(client, token, "/rollout", {"release": "r2", "steps": [50, 10]}).status_code == 400
     assert post(client, token, "/rollout", {"hold_seconds": "soon"}).status_code == 400
 
+    # A canary that shares the serving release's workers.
+
+    shared = post(client, token, "/rollout", {"release": "r2", "capacity": "shared"})
+
+    assert shared.json()["message"].endswith("sharing the workers of r1.")
+    tape.where(label="HelperClient.start_rollout").with_args(shared=True).assert_once()
+    assert post(client, token, "/rollout", {"release": "r2", "capacity": "x"}).status_code == 400
+
 
 def test_workers_and_the_maintenance_page_through_the_api(
     client: Client, site: Site, helper: HelperClient, token: str, tape: Tape
@@ -454,12 +462,33 @@ def test_a_deploy_can_move_its_traffic_as_a_canary(
     deploy = Deploy.objects.get(pk=made["id"])
 
     assert (made["strategy"], made["canary"]["steps"]) == ("canary", [5, 25])
+    assert made["canary"]["shared"] is False
     assert deploy.state == Deploy.State.CANARY
     assert deploy.finished_at is not None
     tape.where(label="HelperClient.start_rollout").with_args(
-        release="r2", steps=[5, 25], hold_seconds=30, min_requests=20
+        release="r2", steps=[5, 25], hold_seconds=30, min_requests=20, shared=False
     ).assert_once()
     tape.where(label="HelperClient.promote").assert_never()
+
+
+def test_a_deploy_as_a_canary_can_share_the_serving_releases_workers(
+    client: Client,
+    next_release: HelperClient,
+    token: str,
+    tape: Tape,
+    django_capture_on_commit_callbacks: Any,
+) -> None:
+    with django_capture_on_commit_callbacks(execute=True):
+        made = upload(client, token, "&strategy=canary&capacity=shared").json()
+
+    assert made["canary"]["shared"] is True
+    tape.where(label="HelperClient.start_rollout").with_args(shared=True).assert_once()
+
+    entry = AuditEntry.objects.filter(action="deploy").latest("id")
+
+    assert entry.message == "Queued, as a canary at 10,50%, sharing capacity."
+
+    assert upload(client, token, "&strategy=canary&capacity=most").status_code == 400
 
 
 def test_a_held_deploy_runs_its_commands_and_stays_held(

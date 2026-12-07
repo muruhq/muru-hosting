@@ -72,6 +72,8 @@ CALLS = (
             "steps": "A canary's steps, as rising percentages such as 10,50",
             "step_hold": "How long each step of a canary holds, in seconds",
             "min_requests": "The requests a step of a canary needs before it is judged",
+            "capacity": "How a canary's releases are sized: own (the default), each at its own "
+            "size, or shared, the two sharing the serving release's workers",
         },
         body=("application/x-tar", "application/gzip"),
         answers={202: "The deploy, queued", 413: "The archive is larger than the hub takes"},
@@ -101,6 +103,8 @@ CALLS = (
             "steps": "Its steps, as rising percentages: a list, or text such as 10,50",
             "hold_seconds": "How long each step holds",
             "min_requests": "The requests a step needs before it is judged",
+            "capacity": "own (the default): each release at its own size; shared: the two "
+            "share the serving release's workers, each by its share of the traffic",
         },
     ),
     Call(

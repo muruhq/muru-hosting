@@ -14,6 +14,8 @@
   <label for="min_requests">Requests the release must serve in a step before it is judged</label>
   <input type="text" id="min_requests" name="min_requests" value="{{ form.min_requests }}" required inputmode="numeric" autocomplete="off" aria-describedby="requests-help">
   <p id="requests-help" class="muted small">A step with fewer requests than this waits for more. A quiet site's canary can be promoted by hand from the site's page.</p>
+  <p class="check"><input type="checkbox" id="capacity" name="capacity" value="shared"{% if form.capacity == "shared" %} checked{% endif %} aria-describedby="capacity-help"> <label for="capacity">Share the serving release's workers</label></p>
+  <p id="capacity-help" class="muted small">The two releases split the workers the serving release runs now, each by its share of the traffic, so the canary needs no more of the site's memory. The serving release runs fewer workers while the canary goes on. Without this, release {{ release }} runs its own workers beside the serving release's.</p>
   <button type="submit">Start the canary</button>
 </form>
 {% endblock %}

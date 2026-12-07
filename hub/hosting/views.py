@@ -157,6 +157,8 @@ def _rollout_context(rollout: Any) -> dict[str, Any] | None:
         "percent": rollout.percent,
         "step": rollout.step + 1,
         "steps": [step.percent for step in rollout.steps],
+        "shared": rollout.capacity == "shared",
+        "shared_workers": sum(rollout.totals.values()),
         "message": rollout.message,
         "updated": _time(rollout.updated_unix_ms),
     }
@@ -334,10 +336,11 @@ def canary(request: HttpRequest, owner: str, name: str, release: str) -> HttpRes
 
     found = _operable_site(request, owner, name)
     assert isinstance(request.user, User)
-    form = {"steps": "10,50", "hold": "60", "min_requests": "20"}
+    form = {"steps": "10,50", "hold": "60", "min_requests": "20", "capacity": "own"}
 
     if request.method == "POST":
         form = {key: request.POST.get(key, "") for key in form}
+        form["capacity"] = form["capacity"] or "own"
 
         try:
             message = services.start_rollout(
@@ -347,6 +350,7 @@ def canary(request: HttpRequest, owner: str, name: str, release: str) -> HttpRes
                 _number(request, "hold", 60),
                 _number(request, "min_requests", 20),
                 request.user,
+                capacity=form["capacity"],
             )
         except services.ActionRefused as refused:
             messages.error(request, str(refused))

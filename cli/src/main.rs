@@ -235,6 +235,11 @@ pub struct DeployArgs {
     #[arg(long, value_name = "STEPS", num_args = 0..=1, default_missing_value = "")]
     pub canary: Option<String>,
 
+    /// How a canary's releases are sized: own, each at its own size, or shared, the two sharing
+    /// the serving release's workers by their shares of the traffic
+    #[arg(long, value_parser = ["own", "shared"])]
+    pub capacity: Option<String>,
+
     /// A declared command to run with the release before it takes traffic; may be given again
     #[arg(long, value_name = "COMMAND")]
     pub before_traffic: Vec<String>,
@@ -287,6 +292,11 @@ pub enum RolloutCommand {
         /// The requests a step needs before it is judged
         #[arg(long, default_value_t = 20)]
         min_requests: u64,
+
+        /// own: each release at its own size; shared: the two share the serving release's
+        /// workers, each by its share of the traffic
+        #[arg(long, value_parser = ["own", "shared"], default_value = "own")]
+        capacity: String,
     },
 
     /// Hold the rollout at its step

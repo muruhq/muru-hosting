@@ -60,6 +60,7 @@ def test_a_rollouts_calls_are_named_for_what_was_asked(
                 "steps": [10, 50],
                 "hold_seconds": 60,
                 "min_requests": 20,
+                "shared": False,
             },
         }
     ]

@@ -603,6 +603,39 @@ def test_how_a_deploy_ended_is_in_the_tools_exit_status(
     assert signed_in.run("status").status == 6
 
 
+def test_a_canary_can_share_the_serving_releases_workers_from_the_tool(
+    signed_in: Tool, site: Site, project: Path, helper: HelperClient
+) -> None:
+    helper.start_rollout.returns(  # type: ignore[attr-defined]
+        admin_pb2.Rollout(id="1", candidate="r2", baseline="r1", state="running", percent=10)
+    )
+
+    started = signed_in.run("rollout", "start", "r2", "--capacity", "shared")
+
+    assert started.status == 0, started.err
+    assert "sharing the workers of r1" in started.out
+    assert signed_in.run("rollout", "start", "r2", "--capacity", "most").status == 2
+
+    # A deploy as a canary asks for it with a flag, or from the project's
+    # settings, and says so before it uploads.
+
+    planned = signed_in.run(
+        "-C", str(project), "deploy", "--canary", "--capacity", "shared", "--dry-run", "--json"
+    )
+
+    assert planned.status == 0, planned.err
+    assert (planned.json["strategy"], planned.json["capacity"]) == ("canary", "shared")
+    assert "traffic: canary, sharing the serving release's workers" in planned.err
+
+    with (project / "pyproject.toml").open("a") as settings:
+        settings.write('\n[tool.muru-hosting.deploy]\nstrategy = "canary"\ncapacity = "half"\n')
+
+    refused = signed_in.run("-C", str(project), "deploy", "--dry-run")
+
+    assert refused.status == 1
+    assert 'the project\'s canary capacity is "half", not own or shared' in refused.err
+
+
 def test_a_site_is_operated_from_the_tool(
     signed_in: Tool, site: Site, member: User, helper: HelperClient
 ) -> None:

@@ -106,7 +106,8 @@ strategy = "switch"
 - **`deploy`** says how a deploy from this project goes: the declared
   commands run against the new release before it takes traffic, and
   whether traffic then moves at once (`switch`), as a canary with its
-  steps (`canary`), or waits for a person (`hold`). A site's own policy
+  steps and its `capacity`, `own` or `shared` (`canary`), or waits for a
+  person (`hold`). A site's own policy
   in the hub can only be stricter (section 8.2).
 
 - **It is committed,** so everyone working on the project and its CI
@@ -274,11 +275,11 @@ runs it. Run that way, its help and its errors name `muructl hosting`.
 | --- | --- |
 | `login`, `logout`, `whoami` | sign in through the hub's page (section 5.9.1), or with `--with-token` keep a token read from standard input; forget it; say who is signed in |
 | `sites`, `link OWNER/NAME` | the sites the person sees; write the site, and the hub where the project names none, into the project's settings, once the hub shows the person the site, or saying it was not looked for |
-| `deploy` | check, pack, upload and follow, with `--hold`, `--canary [STEPS]`, `--before-traffic COMMAND`, `--dry-run`, `--no-wait`, `--no-check` and `-m` |
+| `deploy` | check, pack, upload and follow, with `--hold`, `--canary [STEPS]`, `--capacity own\|shared`, `--before-traffic COMMAND`, `--dry-run`, `--no-wait`, `--no-check` and `-m` |
 | `status`, `open` | the site's state; its address, or with `--hub-page` its page on the hub, in a browser |
 | `release list`, `rollback`, `promote RELEASE` | releases and where traffic goes |
 | `release prune --keep N` | remove old releases and unused sources (section 8.6), or with `--dry-run` say which would go |
-| `rollout`, `rollout start RELEASE`, `rollout pause`, `resume`, `promote`, `abort` | the site's rollout and its control |
+| `rollout`, `rollout start RELEASE`, `rollout pause`, `resume`, `promote`, `abort` | the site's rollout and its control; a canary started with `--capacity shared` shares the serving release's workers (section 8.4) |
 | `restart`, `restart --cancel`, `maintenance on`, `maintenance off` | the workers and the maintenance page |
 | `command list`, `command run NAME [INPUT=VALUE]...` | the declared commands; run one and show what it writes, exiting as it did |
 | `logs`, `events` | shown, or followed with `--follow` |

@@ -452,9 +452,20 @@ class HelperClient:
 
     @observed(label="helper.start_rollout", category="external", capture="none")
     def start_rollout(
-        self, release: str, steps: list[int], hold_seconds: int, min_requests: int
+        self,
+        release: str,
+        steps: list[int],
+        hold_seconds: int,
+        min_requests: int,
+        *,
+        shared: bool = False,
     ) -> admin_pb2.Rollout:
-        """Start a canary of a held release: each step's share of requests, each for the hold."""
+        """Start a canary of a held release: each step's share of requests, each for the hold.
+
+        With `shared` the two releases share the serving release's workers,
+        each sized by its share of the traffic, in place of each running at
+        its own size.
+        """
 
         try:
             started: admin_pb2.Rollout = self._admin.StartRollout(
@@ -466,6 +477,7 @@ class HelperClient:
                         for percent in steps
                     ],
                     min_requests=min_requests,
+                    capacity="shared" if shared else "",
                 ),
                 metadata=self._metadata,
                 timeout=TIMEOUT,

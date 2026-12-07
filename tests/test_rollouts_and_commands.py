@@ -86,9 +86,56 @@ def test_starting_a_canary_gives_the_daemon_its_steps(
 
     assert "A canary of release r2 has started against r1, at 10%." in response.text
     tape.where(label="HelperClient.start_rollout").with_args(
-        release="r2", steps=[10, 50], hold_seconds=30, min_requests=5
+        release="r2", steps=[10, 50], hold_seconds=30, min_requests=5, shared=False
     ).assert_once()
     assert AuditEntry.objects.get(action="rollout-start").detail == "r2: 10,50% for 30s"
+
+
+def test_a_canary_can_share_the_serving_releases_workers(
+    client: Client, held: Site, helper: HelperClient, member: User, tape: Tape
+) -> None:
+    helper.start_rollout.returns(rollout())  # type: ignore[attr-defined]
+    client.force_login(member)
+
+    form = client.get("/sites/alice/blog/releases/r2/canary/").text
+
+    assert "Share the serving release's workers" in form
+    assert 'name="capacity" value="shared"' in form
+    assert 'value="shared" checked' not in form
+
+    response = client.post(
+        "/sites/alice/blog/releases/r2/canary/",
+        {"steps": "10,50", "hold": "30", "min_requests": "5", "capacity": "shared"},
+        follow=True,
+    )
+
+    assert "at 10%, sharing the workers of r1." in response.text
+    tape.where(label="HelperClient.start_rollout").with_args(shared=True).assert_once()
+    assert AuditEntry.objects.get(action="rollout-start").detail == (
+        "r2: 10,50% for 30s, sharing capacity"
+    )
+
+    # While it goes on, the page says what sharing means for the serving release.
+
+    sharing = rollout()
+    sharing.capacity = "shared"
+    sharing.totals["web"] = 4
+    helper.rollout.returns(sharing)  # type: ignore[attr-defined]
+
+    page = " ".join(client.get("/sites/alice/blog/").text.split())
+
+    assert "The two releases share 4 workers, each by its share of the traffic" in page
+    assert "release r1 runs fewer while the canary goes on" in page
+
+    # A capacity the daemon does not have is refused, and the form keeps it.
+
+    refused = client.post(
+        "/sites/alice/blog/releases/r2/canary/",
+        {"steps": "10,50", "hold": "30", "min_requests": "5", "capacity": "double"},
+    )
+
+    assert "capacity as own or shared" in refused.text
+    tape.where(label="HelperClient.start_rollout").assert_once()
 
 
 @pytest.mark.parametrize("steps", ["", "50,10", "10,10", "0,50", "10,101", "ten"])

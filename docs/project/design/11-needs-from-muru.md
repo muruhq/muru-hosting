@@ -32,7 +32,7 @@ Muru closes it. The pinned Muru release is 0.1.0a42.
 | [muruhq/muru#187](https://github.com/muruhq/muru/issues/187) | an admin API client and access model for applications | the shared access model, and a published client in place of this repository's stubs |
 | [muruhq/muru#549](https://github.com/muruhq/muru/issues/549) | a separate admin UI for production systems | this repository is one, for hosting |
 | [muruhq/muru#90](https://github.com/muruhq/muru/issues/90) | the audit log | the principal behind each change, beside the hub's own log |
-| [muruhq/muru#321](https://github.com/muruhq/muru/issues/321) | rollouts whose capacity follows traffic, `capacity = "shared"` on a canary (in 0.1.0a37; the hub does not ask for it yet, #47 here) | canaries inside a site's memory limit |
+| [muruhq/muru#321](https://github.com/muruhq/muru/issues/321) | rollouts whose capacity follows traffic, `capacity = "shared"` on a canary (in 0.1.0a37) | canaries inside a site's memory limit (section 8.4) |
 | [muruhq/muru#133](https://github.com/muruhq/muru/issues/133) | ACME certificates in the edge | custom domains with TLS in the pod (section 9.2) |
 | [muruhq/muru#856](https://github.com/muruhq/muru/issues/856) | gRPC entry points traced, joining the caller's trace (in 0.1.0a38) | the helper's RPCs in the hub's traces, once the helper is traced (section 14.5) |
 | [muruhq/muru#857](https://github.com/muruhq/muru/issues/857) | admin API calls joining the caller's trace, with the controller's work as spans | a deploy's trace through the daemon (section 14.5) |

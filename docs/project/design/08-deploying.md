@@ -123,7 +123,8 @@ sequenceDiagram
 
 - **How traffic moves is the deploy's own,** given with the upload: at
   once (`switch`), not at all (`hold`), or as a canary with its steps,
-  each step's hold and the requests a step needs. A site's policy that
+  each step's hold, the requests a step needs and its capacity (section
+  8.4). A site's policy that
   bounds that choice is not built (#61), nor is waiting for a member's
   approval.
 
@@ -199,7 +200,7 @@ and the removal of unused sources (#25).
 | Roll back | `Rollback` to the retained release |
 | Deploy without traffic | `Deploy` with `hold`, which a deploy from a site's page can ask for; the deploy's record ends as held, not serving |
 | Promote a held release, or one kept warm | `PromoteRelease` |
-| Start a canary of a held release | `StartRollout` with its steps, each step's hold and the requests a step needs before it is judged; the other gates keep Muru's defaults |
+| Start a canary of a held release | `StartRollout` with its steps, each step's hold, the requests a step needs before it is judged and its capacity; the other gates keep Muru's defaults |
 | Control a canary | `PauseRollout`, `ResumeRollout`, `PromoteRollout`, `AbortRollout` |
 | Restart workers | `RestartRelease` for the serving release, which returns once its workers are marked; the daemon replaces them one at a time within each group's surge and carries on without the hub. The site's page shows the release's `restart` (how many are marked and left) while it is under way, and `CancelRestart` stops it |
 | Maintenance page | `SetMaintenance` |
@@ -208,6 +209,17 @@ and the removal of unused sources (#25).
 | Metrics | `GetMetrics` read by the hub for its charts, or Prometheus scraping each site |
 | Custom domains | section 9 |
 | Recreate the pod (admin) | delete the pod; the Deployment makes another |
+
+A canary's capacity is `own` unless whoever starts it asks for
+`shared`: on the site's page, with `capacity` through the API, or with
+the tool's `--capacity`. With `own` the candidate runs its own workers
+beside the serving release's, so a site's memory holds both for as long
+as the canary goes on. With `shared` the two releases share the serving
+release's worker count, each sized by its share of the traffic, so the
+canary needs no more memory than the site uses now and the serving
+release runs fewer workers meanwhile; the page says so while the
+canary runs, with the workers the two share. Sharing by default where a
+site's pod has a memory limit follows from the pod's resources (#17).
 
 ## 8.5 Trusted publishing from CI
 

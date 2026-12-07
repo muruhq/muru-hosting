@@ -449,6 +449,7 @@ def deploys(request: HttpRequest, token: Token, owner: str, name: str) -> HttpRe
             request.GET.get("steps", "10,50"),
             _number(request, "step_hold", 60),
             _number(request, "min_requests", 20),
+            request.GET.get("capacity", "").strip() or "own",
         )
         if strategy == "canary"
         else None,
@@ -582,8 +583,8 @@ def rollout(request: HttpRequest, token: Token, owner: str, name: str) -> HttpRe
     """Say how a site's latest rollout stands, or with POST start a canary of a held release.
 
     A canary is asked for as JSON: its `release`, its `steps` as rising
-    percentages, each step's `hold_seconds` and the `min_requests` a step
-    needs before it is judged.
+    percentages, each step's `hold_seconds`, the `min_requests` a step
+    needs before it is judged and its `capacity`, `own` or `shared`.
     """
 
     found = _site(token, owner, name)
@@ -603,6 +604,7 @@ def rollout(request: HttpRequest, token: Token, owner: str, name: str) -> HttpRe
         _whole(given, "hold_seconds", 60),
         _whole(given, "min_requests", 20),
         _person(token),
+        capacity=str(given.get("capacity") or "own"),
     )
 
     return _said(said)

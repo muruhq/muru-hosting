@@ -419,6 +419,7 @@ def _move_traffic(deploy: Deploy, helper: HelperClient) -> None:
         deploy.canary["steps"],
         deploy.canary["hold_seconds"],
         deploy.canary["min_requests"],
+        shared=deploy.canary.get("shared", False),
     )
 
 

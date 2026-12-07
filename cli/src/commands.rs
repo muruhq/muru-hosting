@@ -476,6 +476,7 @@ struct Policy {
     steps: Option<String>,
     step_hold: Option<u64>,
     min_requests: Option<u64>,
+    capacity: Option<String>,
     before_traffic: Vec<String>,
 }
 
@@ -494,6 +495,12 @@ fn policy(context: &Context, arguments: &DeployArgs) -> Result<Policy> {
         bail!("the project's deploy strategy is {strategy:?}, not switch, hold or canary");
     }
 
+    if let Some(capacity) = &project.capacity
+        && !["own", "shared"].contains(&capacity.as_str())
+    {
+        bail!("the project's canary capacity is {capacity:?}, not own or shared");
+    }
+
     let steps = arguments.canary.clone().filter(|steps| !steps.is_empty());
 
     Ok(Policy {
@@ -502,6 +509,11 @@ fn policy(context: &Context, arguments: &DeployArgs) -> Result<Policy> {
             .filter(|_| strategy == "canary"),
         step_hold: project.step_hold.filter(|_| strategy == "canary"),
         min_requests: project.min_requests.filter(|_| strategy == "canary"),
+        capacity: arguments
+            .capacity
+            .clone()
+            .or_else(|| project.capacity.clone())
+            .filter(|_| strategy == "canary"),
         before_traffic: if arguments.before_traffic.is_empty() {
             project.before_traffic.clone()
         } else {
@@ -642,6 +654,10 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
         asked.push(("min_requests", requests.to_string()));
     }
 
+    if let Some(capacity) = &policy.capacity {
+        asked.push(("capacity", capacity.clone()));
+    }
+
     for name in &policy.before_traffic {
         asked.push(("before_traffic", name.clone()));
     }
@@ -665,7 +681,13 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
         format!(", after running {}", policy.before_traffic.join(", "))
     };
 
-    eprintln!("traffic: {}{before}", policy.strategy);
+    let sharing = if policy.capacity.as_deref() == Some("shared") {
+        ", sharing the serving release's workers"
+    } else {
+        ""
+    };
+
+    eprintln!("traffic: {}{sharing}{before}", policy.strategy);
 
     if arguments.dry_run {
         let would = json!({
@@ -679,6 +701,7 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
             "dirty": packed.dirty,
             "description": description,
             "strategy": policy.strategy,
+            "capacity": policy.capacity,
             "before_traffic": policy.before_traffic,
             "site_muru": theirs,
             "muru": ours,
@@ -1069,12 +1092,14 @@ pub fn rollout(context: &Context, command: Option<RolloutCommand>) -> Result<u8>
             steps,
             step_hold,
             min_requests,
+            capacity,
         }) => {
             let asked = json!({
                 "release": release,
                 "steps": steps,
                 "hold_seconds": step_hold,
                 "min_requests": min_requests,
+                "capacity": capacity,
             });
 
             act(context, "/rollout", Some(&asked))

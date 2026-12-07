@@ -185,7 +185,7 @@ deploy token may call:
 | `GET /releases` | the site's releases, newest first, with the serving one and the one before it |
 | `POST /releases/RELEASE/promote` | move traffic to a release |
 | `POST /rollback` | move traffic back to the release before |
-| `GET /rollout`, `POST /rollout` | the latest rollout; start a canary of a held release, from JSON with `release`, `steps`, `hold_seconds` and `min_requests` |
+| `GET /rollout`, `POST /rollout` | the latest rollout; start a canary of a held release, from JSON with `release`, `steps`, `hold_seconds`, `min_requests` and `capacity` (`own` or `shared`) |
 | `POST /rollout/ACTION` | `pause`, `resume`, `promote` or `abort` the rollout |
 | `POST /restart`, `POST /restart/cancel` | restart the serving release's workers one at a time, and stop that |
 | `POST /maintenance` | the maintenance page on or off, from JSON with `on` |
@@ -219,7 +219,7 @@ deploy token may call:
   `muructl source pack` writes one or gzipped, with its
   `sha256` in the query and, optionally, `commit`, `ref`, `dirty`,
   `description`, and how its traffic moves: `strategy` (`switch`, `hold`
-  or `canary`, with `steps`, `step_hold` and `min_requests` for a
+  or `canary`, with `steps`, `step_hold`, `min_requests` and `capacity` for a
   canary; `hold=true` is the short form of the second) and
   `before_traffic`, given once for each declared command to run with the
   release before it takes traffic (section 8.3.1).

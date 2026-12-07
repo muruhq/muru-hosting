@@ -463,6 +463,7 @@ def deploy_upload(
     asked = [f"after {', '.join(before_traffic)}"] if before_traffic else []
     asked += ["held"] if hold else []
     asked += [f"as a canary at {','.join(map(str, canary.steps))}%"] if canary else []
+    asked += ["sharing capacity"] if canary and canary.shared else []
 
     _record(
         site,
@@ -801,17 +802,32 @@ def parse_steps(text: str) -> list[int]:
 
 @dataclass(frozen=True)
 class Canary:
-    """How a canary goes: each step's share of requests, its hold, and the requests it needs."""
+    """How a canary goes: each step's share of requests, its hold, and the requests it needs.
+
+    With `shared` the candidate and the serving release share the serving
+    release's workers, each with its share of the traffic, so that a canary
+    needs no more of the site's memory than it uses now (specification
+    section 8.4).
+    """
 
     steps: list[int]
     hold_seconds: int
     min_requests: int
+    shared: bool = False
 
 
-def canary_of(steps: str, hold_seconds: int, min_requests: int) -> Canary:
+# How a canary's releases are sized, in Muru's words.
+
+CAPACITIES = {"own": False, "shared": True}
+
+
+def canary_of(steps: str, hold_seconds: int, min_requests: int, capacity: str = "own") -> Canary:
     """Read what a canary was asked to be, or refuse with what is wrong with it."""
 
     shares = parse_steps(steps)
+
+    if capacity not in CAPACITIES:
+        raise ActionRefused("Give a canary's capacity as own or shared.")
 
     if not MIN_HOLD_SECONDS <= hold_seconds <= MAX_HOLD_SECONDS:
         raise ActionRefused(
@@ -821,7 +837,7 @@ def canary_of(steps: str, hold_seconds: int, min_requests: int) -> Canary:
     if not 1 <= min_requests <= 100_000:
         raise ActionRefused("Give how many requests a step needs before it is judged.")
 
-    return Canary(shares, hold_seconds, min_requests)
+    return Canary(shares, hold_seconds, min_requests, CAPACITIES[capacity])
 
 
 @observed(label="sites.start_rollout")
@@ -832,22 +848,32 @@ def start_rollout(
     hold_seconds: int,
     min_requests: int,
     actor: User | None = None,
+    capacity: str = "own",
 ) -> str:
-    """Start a canary: a held release takes a rising share of a site's requests, step by step."""
+    """Start a canary: a held release takes a rising share of a site's requests, step by step.
+
+    With `capacity` of `shared` the two releases share the serving one's
+    workers rather than each running at its own size.
+    """
 
     rule = _admit(site, actor, OPERATES)
     _no_deploy_under_way(site)
-    shares = canary_of(steps, hold_seconds, min_requests).steps
+    canary = canary_of(steps, hold_seconds, min_requests, capacity)
+    shares = canary.steps
 
     def call(helper: HelperClient) -> str:
-        rollout = helper.start_rollout(release, shares, hold_seconds, min_requests)
+        rollout = helper.start_rollout(
+            release, shares, hold_seconds, min_requests, shared=canary.shared
+        )
+        sharing = f", sharing the workers of {rollout.baseline}" if canary.shared else ""
 
         return (
             f"A canary of release {rollout.candidate} has started against {rollout.baseline}, "
-            f"at {shares[0]}%."
+            f"at {shares[0]}%{sharing}."
         )
 
     detail = f"{release}: {','.join(map(str, shares))}% for {hold_seconds}s"
+    detail += ", sharing capacity" if canary.shared else ""
 
     return _operate(site, actor, rule, "rollout-start", detail, call)
 

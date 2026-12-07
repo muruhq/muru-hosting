@@ -63,6 +63,7 @@
   <p>Step {{ rollout.step }} of {{ rollout.steps|length }}: release {{ rollout.candidate }} takes {{ rollout.percent }}% of requests.</p>
   <progress max="100" value="{{ rollout.percent }}" aria-label="The candidate's share of requests">{{ rollout.percent }}%</progress>
   <p class="muted small">Steps: {% for step in rollout.steps %}{{ step }}%{% if not forloop.last %}, {% endif %}{% endfor %}. The last step passing gives the release all the traffic.</p>
+  {% if rollout.shared %}<p class="muted small">The two releases share {% if rollout.shared_workers %}{{ rollout.shared_workers }} worker{{ rollout.shared_workers|pluralize }}{% else %}the workers release {{ rollout.baseline }} ran{% endif %}, each by its share of the traffic, so release {{ rollout.baseline }} runs fewer while the canary goes on.</p>{% endif %}
   {% endif %}
   {% if rollout.message %}<p class="muted">{{ rollout.message }}</p>{% endif %}
   {% if rollout.under_way and may_operate %}

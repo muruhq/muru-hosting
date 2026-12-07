@@ -276,6 +276,47 @@ def test_a_deploy_whose_command_fails_leaves_no_release_running(
     assert made["state"] in {"draining", "stopped"}, made
 
 
+def test_a_canary_shares_the_serving_releases_workers_on_the_site(
+    tool: Tool, tmp_path: Path
+) -> None:
+    project = tmp_path / "shop"
+    project.mkdir()
+    (project / "shop.py").write_text(
+        "def application(environ, start_response):\n"
+        "    start_response('200 OK', [('Content-Type', 'text/plain')])\n"
+        "    return [b'the canary']\n"
+    )
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "shop"\nversion = "1"\nrequires-python = ">=3.12"\n\n'
+        '[tool.muru]\nentrypoint = "shop:application"\n'
+    )
+
+    held = tool.run("-C", str(project), "deploy", "--hold", "--json")
+
+    assert held.status == 0, held.err
+
+    release = held.json["release"]
+
+    # The daemon takes the canary as one that shares the serving release's
+    # workers, and says so of the rollout.
+
+    started = tool.run("rollout", "start", release, "--steps", "50", "--capacity", "shared")
+
+    assert started.status == 0, started.err
+    assert "sharing the workers of" in started.out
+
+    try:
+        shown = tool.run("rollout", "--json")
+
+        assert shown.status == 0, shown.err
+
+        rollout = shown.json["rollout"]
+
+        assert (rollout["candidate"], rollout["capacity"]) == (release, "shared")
+    finally:
+        assert tool.run("rollout", "abort").status == 0
+
+
 def test_old_releases_and_their_sources_are_removed_with_the_tool(
     tool: Tool, running_site: RunningSite
 ) -> None:

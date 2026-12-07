@@ -32,6 +32,7 @@ pub struct DeployPolicy {
     pub steps: Option<String>,
     pub step_hold: Option<u64>,
     pub min_requests: Option<u64>,
+    pub capacity: Option<String>,
 }
 
 /// The tool's settings as a project gives them.
@@ -118,6 +119,7 @@ fn settings_of(table: &Table) -> Settings {
             steps: deploy.get("steps").and_then(steps_of),
             step_hold: number(deploy, "step_hold"),
             min_requests: number(deploy, "min_requests"),
+            capacity: text(deploy, "capacity"),
         };
     }
 
