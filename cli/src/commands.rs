@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::{Value, json};
 
-use crate::api::{self, Api, Refusal};
+use crate::api::{self, Api, Refusal, Unreachable};
 use crate::config::{self, Given, Project, Resolved};
 use crate::credentials;
 use crate::muru::{self, Muructl};
@@ -391,15 +391,35 @@ pub fn link(context: &Context, site: &str) -> Result<u8> {
         None => None,
     };
 
+    // The site is looked for at the hub the link is for, so that a mistyped
+    // site, or one the person cannot see, is not linked. Where that cannot
+    // be asked, the name is written as given, since a project may be linked
+    // before its person signs in.
+
+    let looked_at = hub
+        .as_deref()
+        .or_else(|| context.resolved.hub.as_ref().map(|(hub, _)| hub.as_str()));
+    let unchecked = look_for_site(looked_at, site)?;
+
+    if let Some(why) = &unchecked {
+        eprintln!("warning: {site} was not looked for, since {why}");
+    }
+
     let path = config::link(
         &context.project.dir,
         site,
         hub.as_deref(),
         context.global.target.as_deref(),
     )?;
+    let said = json!({
+        "file": path,
+        "site": site,
+        "hub": hub,
+        "target": context.global.target,
+        "checked": unchecked.is_none(),
+    });
 
-    if !context.print_json(&json!({"file": path, "site": site, "hub": hub, "target": context.global.target}))
-    {
+    if !context.print_json(&said) {
         let target = context
             .global
             .target
@@ -418,6 +438,36 @@ pub fn link(context: &Context, site: &str) -> Result<u8> {
     }
 
     Ok(0)
+}
+
+/// Ask a hub whether it shows the person a site, and say why not where it cannot be asked.
+///
+/// A site the hub does not show the person is an error, carrying the hub's
+/// refusal. No hub, no token for it, a token it does not take and a hub
+/// that does not answer are each a reason the site was not looked for.
+fn look_for_site(hub: Option<&str>, site: &str) -> Result<Option<String>> {
+    let Some(hub) = hub else {
+        return Ok(Some("no hub is named".to_string()));
+    };
+    let Some((token, _)) = credentials::token(hub) else {
+        return Ok(Some(format!("you are not signed in to {hub}")));
+    };
+
+    let Err(error) = Api::new(hub, Some(token)).get(&format!("/sites/{site}")) else {
+        return Ok(None);
+    };
+
+    if error.downcast_ref::<Unreachable>().is_some() {
+        return Ok(Some(format!("{error:#}")));
+    }
+
+    match error.downcast_ref::<Refusal>().map(|refusal| refusal.status) {
+        Some(401) => Ok(Some(format!(
+            "the token kept for {hub} no longer works: run `muructl hosting login --hub {hub}`"
+        ))),
+        Some(403 | 404) => Err(error.context(format!("{site} was not linked"))),
+        _ => Err(error),
+    }
 }
 
 /// How a deploy's traffic moves and what runs first: the flags, over the project's settings.

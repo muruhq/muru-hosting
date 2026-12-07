@@ -73,6 +73,7 @@ hosted site one more place the same project goes:
   | `command list`, `command run` | the commands the serving release declares |
   | `logs`, `events` | shown, or followed with `--follow` |
   | `env`, `secret` | the site's own settings (section 16.6) |
+  | `completion SHELL` | the script that makes bash, zsh or fish complete the tool's commands and flags, under both its names |
 
 - **Every command takes `--json`,** `--target` to name another target
   of the project and `--site` to name a site outright.
@@ -109,7 +110,12 @@ strategy = "switch"
   in the hub can only be stricter (section 8.2).
 
 - **It is committed,** so everyone working on the project and its CI
-  deploy to the same site. `muructl hosting link OWNER/NAME` writes it.
+  deploy to the same site. `muructl hosting link OWNER/NAME` writes it,
+  having asked the hub the link is for whether it shows the person that
+  site, and refuses a site it does not. Where the hub cannot be asked,
+  before the person signs in, with a token it no longer takes, or with a
+  hub that does not answer, the name is written as given and the tool
+  says it was not looked for.
 
 - **Nothing secret is in it.** Tokens are the person's (section 16.4)
   and the site's settings are the site's (section 16.6).
@@ -267,7 +273,7 @@ runs it. Run that way, its help and its errors name `muructl hosting`.
 | Command | Does |
 | --- | --- |
 | `login`, `logout`, `whoami` | sign in through the hub's page (section 5.9.1), or with `--with-token` keep a token read from standard input; forget it; say who is signed in |
-| `sites`, `link OWNER/NAME` | the sites the person sees; write the site, and the hub where the project names none, into the project's settings |
+| `sites`, `link OWNER/NAME` | the sites the person sees; write the site, and the hub where the project names none, into the project's settings, once the hub shows the person the site, or saying it was not looked for |
 | `deploy` | check, pack, upload and follow, with `--hold`, `--canary [STEPS]`, `--before-traffic COMMAND`, `--dry-run`, `--no-wait`, `--no-check` and `-m` |
 | `status`, `open` | the site's state; its address, or with `--hub-page` its page on the hub, in a browser |
 | `release list`, `rollback`, `promote RELEASE` | releases and where traffic goes |
@@ -276,6 +282,7 @@ runs it. Run that way, its help and its errors name `muructl hosting`.
 | `restart`, `restart --cancel`, `maintenance on`, `maintenance off` | the workers and the maintenance page |
 | `command list`, `command run NAME [INPUT=VALUE]...` | the declared commands; run one and show what it writes, exiting as it did |
 | `logs`, `events` | shown, or followed with `--follow` |
+| `completion bash`, `zsh`, `fish` | the completion script for both names, which needs no project, hub or token; with muructl's own completion set up, `muructl hosting` completes through it |
 
 - **Every command takes** `--hub`, `--site`, `--target`, `--json` and
   `-C DIR`, the first three also from `MURU_HOSTING_HUB`,
@@ -323,4 +330,5 @@ runs it. Run that way, its help and its errors name `muructl hosting`.
 
 Not built: `preview`, `env` and `secret` (#62), the tail of a failed
 release's log after a deploy fails, release builds for download,
-compressing an upload (#68) and shell completion (#69).
+compressing an upload (#68), and completing a site's releases and
+declared commands from the hub.

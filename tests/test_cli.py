@@ -20,7 +20,7 @@ import shutil
 import subprocess
 import tarfile
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -356,14 +356,22 @@ def test_linking_names_the_site_in_the_projects_settings(
     signed_in: Tool, site: Site, project: Path
 ) -> None:
     signed_in.always = []
-    linked = signed_in.run("-C", str(project), "link", "alice/blog")
+    linked = signed_in.run("-C", str(project), "link", "alice/blog", "--json")
 
     assert linked.status == 0, linked.err
+    assert linked.json["checked"] is True
+    assert "warning" not in linked.err
     assert 'site = "alice/blog"' in (project / "pyproject.toml").read_text()
 
-    # A name that is not OWNER/NAME is wrong usage, and leaves the file as it was.
+    # A name that is not OWNER/NAME is wrong usage, and a site the hub does
+    # not show the person is refused; each leaves the file as it was.
 
     assert signed_in.run("-C", str(project), "link", "blog").status != 0
+
+    missing = signed_in.run("-C", str(project), "link", "alice/shop")
+
+    assert missing.status == 3
+    assert "alice/shop was not linked" in missing.err
     assert 'site = "alice/blog"' in (project / "pyproject.toml").read_text()
 
     # The project now says where it deploys.
@@ -372,6 +380,97 @@ def test_linking_names_the_site_in_the_projects_settings(
 
     assert shown.status == 0, shown.err
     assert shown.json["site"] == "alice/blog"
+
+
+def test_completion_is_written_for_both_names_wherever_the_tool_runs(
+    executable: Path, tmp_path: Path
+) -> None:
+    # No project, no hub and nobody signed in: completion needs none of them.
+
+    tool = Tool(executable, "", tmp_path / "config")
+    elsewhere = tmp_path / "anywhere"
+    elsewhere.mkdir()
+
+    scripts = {
+        shell: tool.run("completion", shell, cwd=elsewhere) for shell in ("bash", "zsh", "fish")
+    }
+
+    for shell, ran in scripts.items():
+        assert ran.status == 0, (shell, ran.err)
+
+    assert "complete -c muructl-hosting" in scripts["fish"].out
+    assert "complete -c muru-hosting" in scripts["fish"].out
+
+    # The shells take the scripts and complete both names with them.
+
+    registered = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'eval "$1"; complete -p muru-hosting muructl-hosting',
+            "-",
+            scripts["bash"].out,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert "-F _muru__hosting muru-hosting" in registered
+    assert "-F _muructl__hosting muructl-hosting" in registered
+
+    if shutil.which("zsh"):
+        compdefs = subprocess.run(
+            [
+                "zsh",
+                "-c",
+                'autoload -Uz compinit; compinit -u -d "$2"; eval "$1"; '
+                "print -- $_comps[muru-hosting] $_comps[muructl-hosting]",
+                "-",
+                scripts["zsh"].out,
+                str(tmp_path / "zcompdump"),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+
+        assert compdefs.split() == ["_muru-hosting", "_muructl-hosting"]
+
+    # An unknown shell is wrong usage.
+
+    assert tool.run("completion", "tcsh", cwd=elsewhere).status == 2
+
+
+def test_a_site_is_linked_unchecked_where_the_hub_cannot_be_asked(
+    signed_in: Tool, site: Site, project: Path, tmp_path: Path
+) -> None:
+    signed_in.always = []
+
+    # Before signing in: the name is written, and the tool says it was not
+    # looked for.
+
+    unsigned = replace(signed_in, token="", config=tmp_path / "nobody")
+    linked = unsigned.run("-C", str(project), "link", "alice/shop", "--json")
+
+    assert linked.status == 0, linked.err
+    assert linked.json["checked"] is False
+    assert "warning: alice/shop was not looked for, since you are not signed in" in linked.err
+    assert 'site = "alice/shop"' in (project / "pyproject.toml").read_text()
+
+    # A hub that does not answer, and a token it no longer takes.
+
+    away = replace(signed_in, hub="http://127.0.0.1:9")
+    gone = away.run("-C", str(project), "link", "alice/blog")
+
+    assert gone.status == 0, gone.err
+    assert "did not answer" in gone.err
+
+    stale = replace(signed_in, token="mhp_nothing").run("-C", str(project), "link", "alice/blog")
+
+    assert stale.status == 0, stale.err
+    assert "no longer works" in stale.err
+    assert 'site = "alice/blog"' in (project / "pyproject.toml").read_text()
 
 
 def test_a_deploy_is_checked_packed_uploaded_and_followed_to_its_end(

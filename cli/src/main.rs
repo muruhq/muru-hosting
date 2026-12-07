@@ -11,6 +11,7 @@ mod config;
 mod credentials;
 mod muru;
 
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -171,6 +172,53 @@ enum Action {
         #[arg(long, short = 'f')]
         follow: bool,
     },
+
+    /// Print the script that makes a shell complete the tool's commands and flags
+    ///
+    /// The script completes both of the tool's names, so `muructl hosting`
+    /// completes once muructl's own completion is set up. Load it when the
+    /// shell starts: `eval "$(muru-hosting completion zsh)"` in ~/.zshrc
+    /// after compinit, `eval "$(muru-hosting completion bash)"` in
+    /// ~/.bashrc, or `muru-hosting completion fish | source` in fish's
+    /// config.fish.
+    Completion {
+        /// The shell
+        shell: CompletionShell,
+    },
+}
+
+/// A shell the tool writes completion for.
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum CompletionShell {
+    Bash,
+    Zsh,
+    Fish,
+}
+
+/// Write the completion script for a shell, for each name the tool is installed as.
+fn completion(shell: CompletionShell) -> u8 {
+    let shell = match shell {
+        CompletionShell::Bash => clap_complete::Shell::Bash,
+        CompletionShell::Zsh => clap_complete::Shell::Zsh,
+        CompletionShell::Fish => clap_complete::Shell::Fish,
+    };
+    let mut script = Vec::new();
+
+    for name in ["muru-hosting", "muructl-hosting"] {
+        clap_complete::generate(shell, &mut Cli::command(), name, &mut script);
+    }
+
+    // Written at once, so that a reader that stops early, as `head` does,
+    // ends it quietly.
+
+    match std::io::stdout().write_all(&script) {
+        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+            eprintln!("error: writing the script: {error}");
+
+            exit::FAILED
+        }
+        _ => 0,
+    }
 }
 
 #[derive(Args)]
@@ -275,6 +323,13 @@ pub enum DeclaredCommand {
 }
 
 fn run(cli: Cli) -> anyhow::Result<u8> {
+    // Completion needs no project, hub or token, so it works wherever the
+    // shell starts.
+
+    if let Action::Completion { shell } = cli.command {
+        return Ok(completion(shell));
+    }
+
     let context = commands::Context::new(cli.global)?;
 
     match cli.command {
@@ -311,6 +366,7 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
         Action::Command { command } => commands::declared(&context, command),
         Action::Logs { lines, follow } => commands::logs(&context, lines, follow),
         Action::Events { last, follow } => commands::events(&context, last, follow),
+        Action::Completion { shell } => Ok(completion(shell)),
     }
 }
 
