@@ -150,7 +150,10 @@ sequenceDiagram
   holding its worker while it does. A deploy that a newer one has
   followed by the time its turn would come does not run and ends as
   `superseded`, a state of its own, which whoever follows it is told as
-  they are of any end. A deploy that has recorded no step for longer
+  they are of any end. A deploy that starts also ends, as `superseded`,
+  each older deploy of the site still queued, so that one whose job
+  never ran or failed before it began does not stay queued. A deploy
+  that has recorded no step for longer
   than any step may take (35 minutes) is one whose job died: it is ended
   as failed and holds the site no longer. Taking a dead job's deploy up
   again is not built (#25).
@@ -174,6 +177,14 @@ sequenceDiagram
   runs started with their ids, and what the job is doing now. A job run
   again waits for the run it started and does not start another, and
   leaves a canary it started as it is.
+
+- **An error the job does not expect ends the deploy as failed,**
+  wherever it happens, the deploy's message naming the kind of error
+  and not its text, which the jobs worker logs. The deploy is ended by an
+  update of its state alone, which works where the job could not read
+  it, as with a worker running code older than the database, and a site
+  being created is settled as failed with it. The task is still
+  recorded as failed.
 
 - **The calls are on the audit entry** of the action that queued the
   deploy, as its other calls are (section 5.7).

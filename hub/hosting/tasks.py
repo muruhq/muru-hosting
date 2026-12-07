@@ -7,6 +7,7 @@ so that one run again goes on from the last finished step.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 from datetime import timedelta
@@ -58,7 +59,55 @@ class DeployFailed(Exception):
 
 @task
 def run_deploy(deploy_id: int) -> None:
-    """Carry out a deploy: store its source at the site, then deploy and wait for the release."""
+    """Carry out a deploy: store its source at the site, then deploy and wait for the release.
+
+    An error the job does not expect ends the deploy as failed, so that it
+    does not show as queued or under way for good, and is raised again for
+    the task's own record (specification section 8.3.1).
+    """
+
+    try:
+        _run_deploy(deploy_id)
+    except Exception as error:
+        _fail_unexpectedly(deploy_id, error)
+
+        raise
+
+
+def _fail_unexpectedly(deploy_id: int, error: Exception) -> None:
+    """End a deploy that its job could not carry on with, as far as the database allows.
+
+    The row is changed with an update of the fields alone, which works when
+    the job's model and the table disagree, as with a worker running code
+    older than the database. A deploy that has already ended is left as it
+    ended.
+    """
+
+    message = (
+        f"The deploy's job stopped with an unexpected error ({type(error).__name__}). "
+        "The hub's jobs worker logged it."
+    )
+
+    # A site being created is settled by its deploy's end, as when a deploy
+    # fails as expected.
+
+    with contextlib.suppress(Exception):
+        ended = Deploy.objects.filter(pk=deploy_id, finished_at__isnull=True).update(
+            state=Deploy.State.FAILED,
+            step="",
+            message=message,
+            finished_at=timezone.now(),
+            touched_at=timezone.now(),
+        )
+
+        if ended:
+            Site.objects.filter(deploys__pk=deploy_id, state=Site.State.CREATING).update(
+                state=Site.State.FAILED, state_message=message
+            )
+
+
+def _run_deploy(deploy_id: int) -> None:
+    """Carry out a deploy, leaving an unexpected error to the caller."""
 
     deploy = Deploy.objects.select_related("site", "site__owner").get(pk=deploy_id)
     site = deploy.site
@@ -146,6 +195,20 @@ def _take_turn(deploy: Deploy) -> bool:
 
             if not under_way(site).exclude(pk=deploy.pk).exists():
                 _set(deploy, state=Deploy.State.UPLOADING, step="")
+
+                # An older deploy still queued would give way to this one
+                # when its job ran. It is ended now, so that one whose job
+                # never runs, or failed before it started, does not stay
+                # queued for good.
+
+                older = site.deploys.filter(pk__lt=deploy.pk, state=Deploy.State.QUEUED)
+
+                for passed in older:
+                    _finish(
+                        passed,
+                        Deploy.State.SUPERSEDED,
+                        f"Deploy {deploy.pk} came after it and took its place before it started.",
+                    )
 
                 return True
 

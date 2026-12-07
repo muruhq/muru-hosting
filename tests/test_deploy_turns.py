@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 import wrapture
+from django.db import OperationalError
 from django.utils import timezone
 from muruhosting_stubs.muru.admin.v1 import admin_pb2
 from wrapture import Tape
@@ -181,3 +182,79 @@ def test_traffic_is_not_moved_by_hand_while_a_deploy_is_at_work(
     Deploy.objects.filter(pk=at_work.pk).update(state=Deploy.State.SERVING)
 
     assert "release" in services.roll_back(site, member)
+
+
+def test_an_error_the_job_does_not_expect_ends_the_deploy_as_failed(
+    site: Site, helper: HelperClient
+) -> None:
+    Site.objects.filter(pk=site.pk).update(state=Site.State.CREATING)
+    deploy = deploy_of(site)
+    helper.status.raises(RuntimeError("something the job never saw coming"))  # type: ignore[attr-defined]
+
+    # The task still fails, for its own record and the worker's log.
+
+    with pytest.raises(RuntimeError):
+        tasks.run_deploy.call(deploy.pk)
+
+    deploy.refresh_from_db()
+    site.refresh_from_db()
+
+    assert (deploy.state, deploy.step) == (Deploy.State.FAILED, "")
+    assert deploy.finished_at is not None
+    assert "unexpected error (RuntimeError)" in deploy.message
+    assert "never saw coming" not in deploy.message
+    assert (site.state, site.state_message) == (Site.State.FAILED, deploy.message)
+
+
+def test_a_job_that_cannot_read_its_deploy_still_ends_it(site: Site) -> None:
+    deploy = deploy_of(site)
+
+    # As with a worker whose code is older than the database: the job fails
+    # before it has the deploy, which an update of a few fields still ends.
+
+    def stale(deploy_id: int) -> None:
+        raise OperationalError("no such column: hosting_deploy.source_name")
+
+    with (
+        wrapture.binding(tasks, attr="_run_deploy").overrides(stale),
+        pytest.raises(OperationalError),
+    ):
+        tasks.run_deploy.call(deploy.pk)
+
+    deploy.refresh_from_db()
+
+    assert deploy.state == Deploy.State.FAILED
+    assert "unexpected error (OperationalError)" in deploy.message
+
+    # A deploy that had already ended is left as it ended.
+
+    Deploy.objects.filter(pk=deploy.pk).update(
+        state=Deploy.State.SERVING, message="", finished_at=timezone.now()
+    )
+
+    with (
+        wrapture.binding(tasks, attr="_run_deploy").overrides(stale),
+        pytest.raises(OperationalError),
+    ):
+        tasks.run_deploy.call(deploy.pk)
+
+    deploy.refresh_from_db()
+
+    assert deploy.state == Deploy.State.SERVING
+
+
+def test_a_deploy_that_starts_ends_the_older_ones_still_queued(site: Site) -> None:
+    stuck = deploy_of(site)
+    newer = deploy_of(site)
+
+    # The older deploy's job never ran. The newer one's ends it as it would
+    # have ended itself.
+
+    tasks.run_deploy.call(newer.pk)
+    stuck.refresh_from_db()
+    newer.refresh_from_db()
+
+    assert newer.state == Deploy.State.SERVING
+    assert stuck.state == Deploy.State.SUPERSEDED
+    assert stuck.finished_at is not None
+    assert f"Deploy {newer.pk} came after it" in stuck.message

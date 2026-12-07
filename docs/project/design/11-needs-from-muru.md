@@ -174,6 +174,25 @@ their numbers are kept, since issues here name them.
     the traffic (section 8.6,
     [muruhq/muru#1157](https://github.com/muruhq/muru/issues/1157)).
 
+23. **The edge stores an upload sent with `Content-Encoding` as it
+    arrived,** compressed, with the digests of the compressed bytes and
+    the body limit on the compressed size. The tool would compress a
+    source archive on its way to the hub, whose digest is the tar
+    file's, and the hub waits for the edge to decode an upload before it
+    stores and hashes it rather than decompress it itself
+    ([muruhq/muru#153](https://github.com/muruhq/muru/issues/153);
+    #68 here).
+
+24. **Nothing in the admin API writes a secret's value.** The admin API
+    binds a variable to a store and key, but only `muructl secret set`,
+    on the daemon's own machine, puts a value in a store, which the hub
+    cannot run. A site's own secrets wait for calls that set, remove and
+    list them
+    ([muruhq/muru#1228](https://github.com/muruhq/muru/issues/1228)),
+    and for how a project names a secret and the operator binds it
+    ([muruhq/muru#1185](https://github.com/muruhq/muru/issues/1185);
+    #62 here).
+
 ## 11.3 Needed for stage 1
 
 Beyond muruhq/muru#146 and muruhq/muru#148, stage 1 (section 12) needs of
