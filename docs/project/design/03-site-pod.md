@@ -74,6 +74,15 @@ A ConfigMap holds the daemon's file:
   daemon keeps beside the one that serves and the one a rollback
   restores (section 8.6);
 
+- the `[limits]` table, the most a site's code may ask of its edge for
+  one request: the largest body (100MB) and WebSocket message (16MB),
+  the time in the queue (30 seconds), the deadline (5 minutes) and the
+  idle timeouts of the body (60 seconds) and the response (5 minutes).
+  Muru takes them as caps: a project's own limits and requests rules
+  hold beneath them and are lowered to them, never refused, and a
+  deploy says which were (section 8.3.1). They are the platform's, the
+  same for every site; caps that follow a site's plan are #21;
+
 The file is written from `deploy/site/muru.toml`, which a site on a laptop
 uses too (section 15.3).
 

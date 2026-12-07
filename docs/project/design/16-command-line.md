@@ -209,7 +209,9 @@ sequenceDiagram
   the hub's stream, and ends when the release serves or the deploy has
   failed. On a failure it prints the reason Muru gave, the tail of the
   release's log and the command that shows more, and exits with a status
-  that says which kind of failure it was. `--no-wait` returns once the
+  that says which kind of failure it was. A limit the project asks for
+  that the site's caps lower is printed once as a warning, as the
+  site's daemon words it (section 8.3.1). `--no-wait` returns once the
   deploy is queued.
 
 ## 16.6 The site's own settings

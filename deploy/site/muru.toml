@@ -12,5 +12,18 @@
 [daemon]
 keep_releases = 5
 
+# The most a site's code may ask of its edge for one request (specification
+# section 3.2). A project's own `max_body_size`, timeouts and requests rules
+# hold beneath these and are lowered to them, and a deploy says which were
+# (section 8.3.1). They are the platform's, the same for every site.
+
+[limits]
+max_body_size = "100MB"
+websocket_max_message_size = "16MB"
+queue_timeout = "30s"
+request_deadline = "5m"
+body_idle_timeout = "60s"
+response_idle_timeout = "5m"
+
 [[listener]]
 address = "{listen}"

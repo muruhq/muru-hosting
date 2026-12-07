@@ -161,6 +161,15 @@ sequenceDiagram
   under way, a restart and the maintenance page are not, since a deploy
   that started a canary has ended.
 
+- **A limit the site's caps lower is said, not refused.** The plan
+  (`PlanDeploy`) lists each limit the project asks for a request that
+  the site's `[limits]` lower (section 3.2), as the daemon words it,
+  such as "the release asks for request_deadline 3600s; lowered to the
+  cap of 300s". The job records the list on the deploy, which gives it
+  as `lowered`, the site's page shows it beside the deploy's state, and
+  the tool prints each line as a warning (section 16.5). The release is
+  served with the lowered values.
+
 - **Each step is recorded on the deploy** before the next is taken: the
   runs started with their ids, and what the job is doing now. A job run
   again waits for the run it started and does not start another, and

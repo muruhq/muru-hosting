@@ -197,7 +197,10 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
             _set(deploy, stored_source=stored.digest)
 
     # The release's id is settled, and recorded, before the release is
-    # made, so that a job run again knows which release is its own.
+    # made, so that a job run again knows which release is its own. So is
+    # each limit the project asks for a request that the site's caps lower,
+    # which the deploy reports and does not refuse (specification section
+    # 8.2).
 
     if not deploy.release:
         with wrapture.block("deploy:plan"):
@@ -208,7 +211,12 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
             if plan.refusals:
                 raise DeployFailed("; ".join(plan.refusals))
 
-            _set(deploy, release=plan.release, state=Deploy.State.DEPLOYING)
+            _set(
+                deploy,
+                release=plan.release,
+                lowered=list(plan.lowered),
+                state=Deploy.State.DEPLOYING,
+            )
 
     with wrapture.block("deploy:release"):
         if helper.release(deploy.release) is None:

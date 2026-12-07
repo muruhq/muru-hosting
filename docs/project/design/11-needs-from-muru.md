@@ -25,6 +25,7 @@ Muru closes it. The pinned Muru release is 0.1.0a42.
 | [muruhq/muru#1147](https://github.com/muruhq/muru/issues/1147) | `muructl source pack`: a project's source as a reproducible tar file, with its digest and git state (in 0.1.0a40) | the archive the tool uploads (section 16.5) |
 | [muruhq/muru#865](https://github.com/muruhq/muru/issues/865) | `StoreSource`: the daemon stores a source archive, deploys it by its digest and removes it with the last release made from it (in 0.1.0a42) | a release's code reaching the site (section 8.1) |
 | [muruhq/muru#1151](https://github.com/muruhq/muru/issues/1151), [muruhq/muru#1154](https://github.com/muruhq/muru/issues/1154) | an application's own request settings for some of its paths, `[[tool.muru.requests]]`, an upload received by the edge among them, under `muructl run`, `muructl serve` and the daemon (in 0.1.0a41) | the API's upload of a source archive (section 2.6.1) |
+| [muruhq/muru#1153](https://github.com/muruhq/muru/issues/1153) | the operator's limits as caps a release's own settings cannot pass, and the plan of a deploy listing what they lower (in 0.1.0a41) | a site's caps on a request (sections 3.2 and 8.3.1) |
 | [muruhq/muru#1157](https://github.com/muruhq/muru/issues/1157) | `keep_releases`: the daemon removes an application's older releases itself as a release takes the traffic (in 0.1.0a42) | a site's old releases (section 8.6) |
 | [muruhq/muru#146](https://github.com/muruhq/muru/issues/146) | the admin API over TCP with tokens and roles | stage 1: replaces the helper's proxy |
 | [muruhq/muru#148](https://github.com/muruhq/muru/issues/148) | the controller split from where the processes run | stage 1: the supervisor in the site's container |
@@ -154,13 +155,12 @@ their numbers are kept, since issues here name them.
     [muruhq/muru#1151](https://github.com/muruhq/muru/issues/1151),
     [muruhq/muru#1154](https://github.com/muruhq/muru/issues/1154)).
 
-20. **A node's limits on a request are defaults a release can exceed,**
-    since Muru takes a release's own body limit and timeouts ahead of
-    its host's and the node's. A site runs code that is not the
-    platform's, so it needs ceilings a project's settings cannot pass
-    ([muruhq/muru#1153](https://github.com/muruhq/muru/issues/1153);
-    #59 here). Muru's operator limits are caps from 0.1.0a41, which the
-    site's daemon configuration does not set yet.
+20. **A node's limits on a request are defaults a release can exceed.**
+    Closed in 0.1.0a41: the operator's limits are caps a release's own
+    settings cannot pass. The site's daemon configuration sets them in
+    its `[limits]` table, and the plan of a deploy says which of the
+    project's limits they lower (sections 3.2 and 8.3.1,
+    [muruhq/muru#1153](https://github.com/muruhq/muru/issues/1153)).
 
 21. **`muructl check` given a relative project directory does not find
     the project's own modules.** Closed in 0.1.0a41. The tool still

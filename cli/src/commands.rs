@@ -717,12 +717,33 @@ fn show_step(deploy: &Value, seen: &mut (String, String)) {
     *seen = now;
 }
 
+/// Warn, once, of each limit the release asks for a request that the site's caps lower.
+///
+/// The site serves the release with the lowered value, so it is a warning
+/// and not a failure, worded as the site's daemon words it.
+fn show_lowered(deploy: &Value, warned: &mut bool) {
+    let Some(lowered) = deploy["lowered"].as_array() else {
+        return;
+    };
+
+    if *warned || lowered.is_empty() {
+        return;
+    }
+
+    for line in lowered.iter().filter_map(Value::as_str) {
+        eprintln!("warning: {line}");
+    }
+
+    *warned = true;
+}
+
 /// Show each step of a deploy as it happens, and return the deploy as it ended.
 ///
 /// The hub's stream is followed, and where the hub cannot stream, or the
 /// stream ends early, the deploy is asked for until it has finished.
 fn follow_deploy(api: &Api, made: &Value) -> Result<Value> {
     let mut seen = (String::new(), String::new());
+    let mut warned = false;
     let mut latest = made.clone();
 
     let streamed = api.stream(text(made, "stream"), |event, data| {
@@ -731,6 +752,7 @@ fn follow_deploy(api: &Api, made: &Value) -> Result<Value> {
             && deploy.get("state").is_some()
         {
             show_step(&deploy, &mut seen);
+            show_lowered(&deploy, &mut warned);
             latest = deploy;
         }
 
@@ -751,6 +773,7 @@ fn follow_deploy(api: &Api, made: &Value) -> Result<Value> {
         sleep(Duration::from_millis(500));
         latest = api.get(text(made, "url"))?;
         show_step(&latest, &mut seen);
+        show_lowered(&latest, &mut warned);
     }
 
     Ok(latest)

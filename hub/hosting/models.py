@@ -186,6 +186,12 @@ class Deploy(models.Model):
         help_text="The runs of the commands before traffic, as far as the job has got.",
     )
     release = models.CharField(max_length=32, blank=True, help_text="The Muru release, such as r2.")
+    lowered = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Each limit the release asks for a request that the site's caps lower, as the "
+        "site's daemon says it when the deploy is planned.",
+    )
     state = models.CharField(max_length=16, choices=State.choices, default=State.QUEUED)
     step = models.CharField(
         max_length=255, blank=True, help_text="What the job is doing now, in a few words."

@@ -381,7 +381,10 @@ def test_a_deploy_is_checked_packed_uploaded_and_followed_to_its_end(
     helper: HelperClient,
     settings: Settings,
 ) -> None:
-    helper.plan_deploy.returns(admin_pb2.DeployPlan(release="r2"))  # type: ignore[attr-defined]
+    lowered = "the release asks for request_deadline 3600s; lowered to the cap of 300s"
+    helper.plan_deploy.returns(  # type: ignore[attr-defined]
+        admin_pb2.DeployPlan(release="r2", lowered=[lowered])
+    )
     helper.wait_release.returns(  # type: ignore[attr-defined]
         admin_pb2.Release(id="r2", state="ready", serving=True)
     )
@@ -393,9 +396,17 @@ def test_a_deploy_is_checked_packed_uploaded_and_followed_to_its_end(
     assert "source: 5 files" in ran.err
     assert "Release r2 is serving" in ran.out
 
+    # A limit the site's caps lower is said once, and does not stop the deploy.
+
+    assert ran.err.count(f"warning: {lowered}") == 1
+
     deploy = Deploy.objects.latest("pk")
 
-    assert (deploy.state, deploy.release) == (Deploy.State.SERVING, "r2")
+    assert (deploy.state, deploy.release, deploy.lowered) == (
+        Deploy.State.SERVING,
+        "r2",
+        [lowered],
+    )
     assert (deploy.description, deploy.commit, deploy.ref) == ("From the tool's tests", "", "")
 
     # What the hub kept is the tar file muructl packed, named by its digest.

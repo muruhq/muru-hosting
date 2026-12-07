@@ -136,7 +136,7 @@
       <td>{{ deploy.created_at|date:"j M Y H:i" }} UTC</td>
       <td>{{ deploy.description }}{% if deploy.commit %} at <code>{{ deploy.commit|slice:":12" }}</code>{% endif %}</td>
       <td>{{ deploy.release }}</td>
-      <td><span class="state state-{{ deploy.state }}">{{ deploy.get_state_display }}</span>{% if deploy.step %}<br>{{ deploy.step }}{% endif %}{% if deploy.message %}<br><span class="error">{{ deploy.message }}</span>{% endif %}</td>
+      <td><span class="state state-{{ deploy.state }}">{{ deploy.get_state_display }}</span>{% if deploy.step %}<br>{{ deploy.step }}{% endif %}{% for line in deploy.lowered %}<br><span class="muted">{{ line }}</span>{% endfor %}{% if deploy.message %}<br><span class="error">{{ deploy.message }}</span>{% endif %}</td>
     </tr>
     {% endfor %}
   </tbody>

@@ -161,7 +161,8 @@ def test_a_deploy_made_with_the_tool_serves_and_its_streams_are_followed(
     (project / "static" / "mark.txt").write_text("packed by muructl\n")
     (project / "pyproject.toml").write_text(
         '[project]\nname = "shop"\nversion = "1"\nrequires-python = ">=3.12"\n\n'
-        '[tool.muru]\nentrypoint = "shop:application"\n\n'
+        '[tool.muru]\nentrypoint = "shop:application"\n'
+        'timeouts = { request_deadline = "1h" }\n\n'
         '[[tool.muru.static]]\npath = "/static/"\ndir = "static"\n'
     )
 
@@ -173,6 +174,15 @@ def test_a_deploy_made_with_the_tool_serves_and_its_streams_are_followed(
     deploy = ran.json
 
     assert (deploy["state"], deploy["finished"]) == ("serving", True)
+
+    # The project asks for a longer deadline than the site's caps allow, and
+    # is served with the cap, which the deploy and the tool say.
+
+    [lowered] = deploy["lowered"]
+
+    assert "request_deadline" in lowered
+    assert "lowered to the cap of 300s" in lowered
+    assert f"warning: {lowered}" in ran.err
 
     # The site serves what was packed on this side.
 
