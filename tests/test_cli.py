@@ -401,15 +401,19 @@ def test_completion_is_written_for_both_names_wherever_the_tool_runs(
     assert "complete -c muructl-hosting" in scripts["fish"].out
     assert "complete -c muru-hosting" in scripts["fish"].out
 
-    # The shells take the scripts and complete both names with them.
+    # The shells take the scripts and complete both names with them. Each is
+    # read from a file, being longer than one argument may be on Linux.
+
+    for shell, ran in scripts.items():
+        (tmp_path / f"completion.{shell}").write_text(ran.out)
 
     registered = subprocess.run(
         [
             "bash",
             "-c",
-            'eval "$1"; complete -p muru-hosting muructl-hosting',
+            'source "$1"; complete -p muru-hosting muructl-hosting',
             "-",
-            scripts["bash"].out,
+            str(tmp_path / "completion.bash"),
         ],
         capture_output=True,
         text=True,
@@ -424,10 +428,10 @@ def test_completion_is_written_for_both_names_wherever_the_tool_runs(
             [
                 "zsh",
                 "-c",
-                'autoload -Uz compinit; compinit -u -d "$2"; eval "$1"; '
+                'autoload -Uz compinit; compinit -u -d "$2"; source "$1"; '
                 "print -- $_comps[muru-hosting] $_comps[muructl-hosting]",
                 "-",
-                scripts["zsh"].out,
+                str(tmp_path / "completion.zsh"),
                 str(tmp_path / "zcompdump"),
             ],
             capture_output=True,
