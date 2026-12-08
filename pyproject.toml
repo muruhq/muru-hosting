@@ -30,11 +30,11 @@ dev = [
     "ruff>=0.9",
     "types-docutils>=0.21",
     # The Muru release the stubs, the MCP server and the skill come from.
-    "muructl==0.1.0a42",
+    "muructl==0.1.0a43",
     # Muru's runtime library, which muructl provides to the hub when it runs
     # it, so that the tests and the type check import the same release. It
     # moves with the muructl pin.
-    "muru==0.1.0a42",
+    "muru==0.1.0a43",
     "pytest>=9.2.0",
     "pytest-django>=4.14.0",
     "django-stubs>=6.1.2",

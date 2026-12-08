@@ -939,7 +939,7 @@ class App(_message.Message):
     def __init__(self, name: _Optional[str] = ..., current_release: _Optional[str] = ..., previous_release: _Optional[str] = ..., resource_version: _Optional[int] = ..., created_unix_ms: _Optional[int] = ..., user: _Optional[str] = ..., group: _Optional[str] = ..., umask: _Optional[str] = ..., maintenance: _Optional[bool] = ..., priority: _Optional[int] = ..., maintenance_overlay: _Optional[str] = ..., settings: _Optional[_Union[AppSettings, _Mapping]] = ..., deployment: _Optional[str] = ...) -> None: ...
 
 class AppSettings(_message.Message):
-    __slots__ = ("env", "processes", "threads", "sync_threads", "concurrency", "max_requests", "max_lifetime_ms", "soft_timeout_ms", "hard_timeout_ms", "hard_drain_grace_ms", "shutdown_timeout_ms", "websocket_drain_grace_ms", "exit_grace_ms", "loop_stall_timeout_ms", "gil_stall_timeout_ms", "memory_measure", "memory_soft_limit", "memory_soft_for_ms", "memory_reclaim_first", "memory_hard_limit", "memory_check_interval_ms", "notice", "max_surge", "keep_releases", "max_unavailable", "services", "start_timeout_ms", "limits")
+    __slots__ = ("env", "processes", "threads", "sync_threads", "concurrency", "max_requests", "max_lifetime_ms", "soft_timeout_ms", "hard_timeout_ms", "hard_drain_grace_ms", "shutdown_timeout_ms", "websocket_drain_grace_ms", "exit_grace_ms", "loop_stall_timeout_ms", "gil_stall_timeout_ms", "memory_measure", "memory_soft_limit", "memory_soft_for_ms", "memory_reclaim_first", "memory_hard_limit", "memory_check_interval_ms", "notice", "max_surge", "keep_releases", "max_unavailable", "services", "start_timeout_ms", "secrets", "client_classes", "limits")
     class ServicesEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -947,6 +947,13 @@ class AppSettings(_message.Message):
         key: str
         value: str
         def __init__(self, key: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
+    class SecretsEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: SecretRef
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[_Union[SecretRef, _Mapping]] = ...) -> None: ...
     class LimitsEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -981,6 +988,8 @@ class AppSettings(_message.Message):
     MAX_UNAVAILABLE_FIELD_NUMBER: _ClassVar[int]
     SERVICES_FIELD_NUMBER: _ClassVar[int]
     START_TIMEOUT_MS_FIELD_NUMBER: _ClassVar[int]
+    SECRETS_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_CLASSES_FIELD_NUMBER: _ClassVar[int]
     LIMITS_FIELD_NUMBER: _ClassVar[int]
     env: _containers.RepeatedCompositeFieldContainer[EnvEntry]
     processes: int
@@ -1009,8 +1018,85 @@ class AppSettings(_message.Message):
     max_unavailable: int
     services: _containers.ScalarMap[str, str]
     start_timeout_ms: int
+    secrets: _containers.MessageMap[str, SecretRef]
+    client_classes: _containers.RepeatedScalarFieldContainer[str]
     limits: _containers.ScalarMap[str, int]
-    def __init__(self, env: _Optional[_Iterable[_Union[EnvEntry, _Mapping]]] = ..., processes: _Optional[int] = ..., threads: _Optional[int] = ..., sync_threads: _Optional[int] = ..., concurrency: _Optional[int] = ..., max_requests: _Optional[int] = ..., max_lifetime_ms: _Optional[int] = ..., soft_timeout_ms: _Optional[int] = ..., hard_timeout_ms: _Optional[int] = ..., hard_drain_grace_ms: _Optional[int] = ..., shutdown_timeout_ms: _Optional[int] = ..., websocket_drain_grace_ms: _Optional[int] = ..., exit_grace_ms: _Optional[int] = ..., loop_stall_timeout_ms: _Optional[int] = ..., gil_stall_timeout_ms: _Optional[int] = ..., memory_measure: _Optional[str] = ..., memory_soft_limit: _Optional[int] = ..., memory_soft_for_ms: _Optional[int] = ..., memory_reclaim_first: _Optional[bool] = ..., memory_hard_limit: _Optional[int] = ..., memory_check_interval_ms: _Optional[int] = ..., notice: _Optional[str] = ..., max_surge: _Optional[int] = ..., keep_releases: _Optional[int] = ..., max_unavailable: _Optional[int] = ..., services: _Optional[_Mapping[str, str]] = ..., start_timeout_ms: _Optional[int] = ..., limits: _Optional[_Mapping[str, int]] = ...) -> None: ...
+    def __init__(self, env: _Optional[_Iterable[_Union[EnvEntry, _Mapping]]] = ..., processes: _Optional[int] = ..., threads: _Optional[int] = ..., sync_threads: _Optional[int] = ..., concurrency: _Optional[int] = ..., max_requests: _Optional[int] = ..., max_lifetime_ms: _Optional[int] = ..., soft_timeout_ms: _Optional[int] = ..., hard_timeout_ms: _Optional[int] = ..., hard_drain_grace_ms: _Optional[int] = ..., shutdown_timeout_ms: _Optional[int] = ..., websocket_drain_grace_ms: _Optional[int] = ..., exit_grace_ms: _Optional[int] = ..., loop_stall_timeout_ms: _Optional[int] = ..., gil_stall_timeout_ms: _Optional[int] = ..., memory_measure: _Optional[str] = ..., memory_soft_limit: _Optional[int] = ..., memory_soft_for_ms: _Optional[int] = ..., memory_reclaim_first: _Optional[bool] = ..., memory_hard_limit: _Optional[int] = ..., memory_check_interval_ms: _Optional[int] = ..., notice: _Optional[str] = ..., max_surge: _Optional[int] = ..., keep_releases: _Optional[int] = ..., max_unavailable: _Optional[int] = ..., services: _Optional[_Mapping[str, str]] = ..., start_timeout_ms: _Optional[int] = ..., secrets: _Optional[_Mapping[str, SecretRef]] = ..., client_classes: _Optional[_Iterable[str]] = ..., limits: _Optional[_Mapping[str, int]] = ...) -> None: ...
+
+class SecretRef(_message.Message):
+    __slots__ = ("store", "key")
+    STORE_FIELD_NUMBER: _ClassVar[int]
+    KEY_FIELD_NUMBER: _ClassVar[int]
+    store: str
+    key: str
+    def __init__(self, store: _Optional[str] = ..., key: _Optional[str] = ...) -> None: ...
+
+class NamedSecret(_message.Message):
+    __slots__ = ("app", "secret")
+    APP_FIELD_NUMBER: _ClassVar[int]
+    SECRET_FIELD_NUMBER: _ClassVar[int]
+    app: str
+    secret: str
+    def __init__(self, app: _Optional[str] = ..., secret: _Optional[str] = ...) -> None: ...
+
+class SetSecretRequest(_message.Message):
+    __slots__ = ("stored", "named", "value")
+    STORED_FIELD_NUMBER: _ClassVar[int]
+    NAMED_FIELD_NUMBER: _ClassVar[int]
+    VALUE_FIELD_NUMBER: _ClassVar[int]
+    stored: SecretRef
+    named: NamedSecret
+    value: str
+    def __init__(self, stored: _Optional[_Union[SecretRef, _Mapping]] = ..., named: _Optional[_Union[NamedSecret, _Mapping]] = ..., value: _Optional[str] = ...) -> None: ...
+
+class RemoveSecretRequest(_message.Message):
+    __slots__ = ("stored", "named")
+    STORED_FIELD_NUMBER: _ClassVar[int]
+    NAMED_FIELD_NUMBER: _ClassVar[int]
+    stored: SecretRef
+    named: NamedSecret
+    def __init__(self, stored: _Optional[_Union[SecretRef, _Mapping]] = ..., named: _Optional[_Union[NamedSecret, _Mapping]] = ...) -> None: ...
+
+class ListSecretsRequest(_message.Message):
+    __slots__ = ("store", "app")
+    STORE_FIELD_NUMBER: _ClassVar[int]
+    APP_FIELD_NUMBER: _ClassVar[int]
+    store: str
+    app: str
+    def __init__(self, store: _Optional[str] = ..., app: _Optional[str] = ...) -> None: ...
+
+class ListSecretsResponse(_message.Message):
+    __slots__ = ("secrets",)
+    SECRETS_FIELD_NUMBER: _ClassVar[int]
+    secrets: _containers.RepeatedCompositeFieldContainer[Secret]
+    def __init__(self, secrets: _Optional[_Iterable[_Union[Secret, _Mapping]]] = ...) -> None: ...
+
+class Secret(_message.Message):
+    __slots__ = ("store", "key", "has_value", "set_unix_ms", "uses", "writable")
+    STORE_FIELD_NUMBER: _ClassVar[int]
+    KEY_FIELD_NUMBER: _ClassVar[int]
+    HAS_VALUE_FIELD_NUMBER: _ClassVar[int]
+    SET_UNIX_MS_FIELD_NUMBER: _ClassVar[int]
+    USES_FIELD_NUMBER: _ClassVar[int]
+    WRITABLE_FIELD_NUMBER: _ClassVar[int]
+    store: str
+    key: str
+    has_value: bool
+    set_unix_ms: int
+    uses: _containers.RepeatedCompositeFieldContainer[SecretUse]
+    writable: bool
+    def __init__(self, store: _Optional[str] = ..., key: _Optional[str] = ..., has_value: _Optional[bool] = ..., set_unix_ms: _Optional[int] = ..., uses: _Optional[_Iterable[_Union[SecretUse, _Mapping]]] = ..., writable: _Optional[bool] = ...) -> None: ...
+
+class SecretUse(_message.Message):
+    __slots__ = ("app", "secret", "variables")
+    APP_FIELD_NUMBER: _ClassVar[int]
+    SECRET_FIELD_NUMBER: _ClassVar[int]
+    VARIABLES_FIELD_NUMBER: _ClassVar[int]
+    FROM_FIELD_NUMBER: _ClassVar[int]
+    app: str
+    secret: str
+    variables: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, app: _Optional[str] = ..., secret: _Optional[str] = ..., variables: _Optional[_Iterable[str]] = ..., **kwargs) -> None: ...
 
 class SetAppSettingsRequest(_message.Message):
     __slots__ = ("app", "set", "unset", "clear")
@@ -1025,7 +1111,7 @@ class SetAppSettingsRequest(_message.Message):
     def __init__(self, app: _Optional[str] = ..., set: _Optional[_Union[AppSettings, _Mapping]] = ..., unset: _Optional[_Iterable[str]] = ..., clear: _Optional[bool] = ...) -> None: ...
 
 class DeployRequest(_message.Message):
-    __slots__ = ("app", "source", "entrypoint", "interface", "python", "processes", "threads", "sync_threads", "concurrency", "preload", "hooks", "factory", "factory_phase", "release", "wait", "retain_ms", "max_requests", "max_lifetime_ms", "hard_timeout_ms", "hard_drain_grace_ms", "shutdown_timeout_ms", "memory_measure", "memory_soft_limit", "memory_soft_for_ms", "memory_reclaim_first", "memory_hard_limit", "memory_check_interval_ms", "env", "hold", "soft_timeout_ms", "accel_redirect", "cgi_local_redirect", "kind", "profile", "command", "bind", "instances", "readiness_path", "readiness_timeout_ms", "stop_signal", "sendfile_roots", "sendfile_header", "override_freeze", "reflection", "loop_stall_timeout_ms", "retain_workers", "grpc_web_origins", "websocket_drain_grace_ms", "gil_stall_timeout_ms", "static_dirs", "build_when", "build_extras", "build_groups", "bytecode", "handoff", "build_source_builds", "build_compile_bytecode", "exit_grace_ms", "metadata", "max_surge", "max_unavailable", "initial_processes", "group_initial_processes", "restart", "liveness", "start_timeout_ms", "wait_services", "deploy_file", "deploy_file_path", "stored_source", "planned_source")
+    __slots__ = ("app", "source", "entrypoint", "interface", "python", "processes", "threads", "sync_threads", "concurrency", "preload", "hooks", "factory", "factory_phase", "release", "wait", "retain_ms", "max_requests", "max_lifetime_ms", "hard_timeout_ms", "hard_drain_grace_ms", "shutdown_timeout_ms", "memory_measure", "memory_soft_limit", "memory_soft_for_ms", "memory_reclaim_first", "memory_hard_limit", "memory_check_interval_ms", "env", "hold", "soft_timeout_ms", "accel_redirect", "cgi_local_redirect", "kind", "profile", "command", "bind", "instances", "readiness_path", "readiness_timeout_ms", "stop_signal", "sendfile_roots", "sendfile_header", "override_freeze", "reflection", "loop_stall_timeout_ms", "retain_workers", "grpc_web_origins", "websocket_drain_grace_ms", "gil_stall_timeout_ms", "static_dirs", "build_when", "build_extras", "build_groups", "bytecode", "handoff", "build_source_builds", "build_compile_bytecode", "exit_grace_ms", "metadata", "max_surge", "max_unavailable", "initial_processes", "group_initial_processes", "restart", "liveness", "start_timeout_ms", "wait_services", "deploy_file", "deploy_file_path", "stored_source", "planned_source", "packed_from")
     class MetadataEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -1111,6 +1197,7 @@ class DeployRequest(_message.Message):
     DEPLOY_FILE_PATH_FIELD_NUMBER: _ClassVar[int]
     STORED_SOURCE_FIELD_NUMBER: _ClassVar[int]
     PLANNED_SOURCE_FIELD_NUMBER: _ClassVar[int]
+    PACKED_FROM_FIELD_NUMBER: _ClassVar[int]
     app: str
     source: str
     entrypoint: str
@@ -1182,7 +1269,8 @@ class DeployRequest(_message.Message):
     deploy_file_path: str
     stored_source: str
     planned_source: str
-    def __init__(self, app: _Optional[str] = ..., source: _Optional[str] = ..., entrypoint: _Optional[str] = ..., interface: _Optional[str] = ..., python: _Optional[str] = ..., processes: _Optional[int] = ..., threads: _Optional[int] = ..., sync_threads: _Optional[int] = ..., concurrency: _Optional[int] = ..., preload: _Optional[str] = ..., hooks: _Optional[str] = ..., factory: _Optional[bool] = ..., factory_phase: _Optional[str] = ..., release: _Optional[str] = ..., wait: _Optional[bool] = ..., retain_ms: _Optional[int] = ..., max_requests: _Optional[int] = ..., max_lifetime_ms: _Optional[int] = ..., hard_timeout_ms: _Optional[int] = ..., hard_drain_grace_ms: _Optional[int] = ..., shutdown_timeout_ms: _Optional[int] = ..., memory_measure: _Optional[str] = ..., memory_soft_limit: _Optional[int] = ..., memory_soft_for_ms: _Optional[int] = ..., memory_reclaim_first: _Optional[bool] = ..., memory_hard_limit: _Optional[int] = ..., memory_check_interval_ms: _Optional[int] = ..., env: _Optional[_Iterable[_Union[EnvEntry, _Mapping]]] = ..., hold: _Optional[bool] = ..., soft_timeout_ms: _Optional[int] = ..., accel_redirect: _Optional[bool] = ..., cgi_local_redirect: _Optional[bool] = ..., kind: _Optional[str] = ..., profile: _Optional[str] = ..., command: _Optional[_Iterable[str]] = ..., bind: _Optional[str] = ..., instances: _Optional[int] = ..., readiness_path: _Optional[str] = ..., readiness_timeout_ms: _Optional[int] = ..., stop_signal: _Optional[str] = ..., sendfile_roots: _Optional[_Iterable[str]] = ..., sendfile_header: _Optional[str] = ..., override_freeze: _Optional[bool] = ..., reflection: _Optional[bool] = ..., loop_stall_timeout_ms: _Optional[int] = ..., retain_workers: _Optional[int] = ..., grpc_web_origins: _Optional[_Iterable[str]] = ..., websocket_drain_grace_ms: _Optional[int] = ..., gil_stall_timeout_ms: _Optional[int] = ..., static_dirs: _Optional[_Iterable[_Union[StaticDir, _Mapping]]] = ..., build_when: _Optional[str] = ..., build_extras: _Optional[_Iterable[str]] = ..., build_groups: _Optional[_Iterable[str]] = ..., bytecode: _Optional[str] = ..., handoff: _Optional[str] = ..., build_source_builds: _Optional[bool] = ..., build_compile_bytecode: _Optional[bool] = ..., exit_grace_ms: _Optional[int] = ..., metadata: _Optional[_Mapping[str, str]] = ..., max_surge: _Optional[int] = ..., max_unavailable: _Optional[int] = ..., initial_processes: _Optional[int] = ..., group_initial_processes: _Optional[_Mapping[str, int]] = ..., restart: _Optional[_Union[RestartSettings, _Mapping]] = ..., liveness: _Optional[_Union[LivenessSettings, _Mapping]] = ..., start_timeout_ms: _Optional[int] = ..., wait_services: _Optional[bool] = ..., deploy_file: _Optional[str] = ..., deploy_file_path: _Optional[str] = ..., stored_source: _Optional[str] = ..., planned_source: _Optional[str] = ...) -> None: ...
+    packed_from: str
+    def __init__(self, app: _Optional[str] = ..., source: _Optional[str] = ..., entrypoint: _Optional[str] = ..., interface: _Optional[str] = ..., python: _Optional[str] = ..., processes: _Optional[int] = ..., threads: _Optional[int] = ..., sync_threads: _Optional[int] = ..., concurrency: _Optional[int] = ..., preload: _Optional[str] = ..., hooks: _Optional[str] = ..., factory: _Optional[bool] = ..., factory_phase: _Optional[str] = ..., release: _Optional[str] = ..., wait: _Optional[bool] = ..., retain_ms: _Optional[int] = ..., max_requests: _Optional[int] = ..., max_lifetime_ms: _Optional[int] = ..., hard_timeout_ms: _Optional[int] = ..., hard_drain_grace_ms: _Optional[int] = ..., shutdown_timeout_ms: _Optional[int] = ..., memory_measure: _Optional[str] = ..., memory_soft_limit: _Optional[int] = ..., memory_soft_for_ms: _Optional[int] = ..., memory_reclaim_first: _Optional[bool] = ..., memory_hard_limit: _Optional[int] = ..., memory_check_interval_ms: _Optional[int] = ..., env: _Optional[_Iterable[_Union[EnvEntry, _Mapping]]] = ..., hold: _Optional[bool] = ..., soft_timeout_ms: _Optional[int] = ..., accel_redirect: _Optional[bool] = ..., cgi_local_redirect: _Optional[bool] = ..., kind: _Optional[str] = ..., profile: _Optional[str] = ..., command: _Optional[_Iterable[str]] = ..., bind: _Optional[str] = ..., instances: _Optional[int] = ..., readiness_path: _Optional[str] = ..., readiness_timeout_ms: _Optional[int] = ..., stop_signal: _Optional[str] = ..., sendfile_roots: _Optional[_Iterable[str]] = ..., sendfile_header: _Optional[str] = ..., override_freeze: _Optional[bool] = ..., reflection: _Optional[bool] = ..., loop_stall_timeout_ms: _Optional[int] = ..., retain_workers: _Optional[int] = ..., grpc_web_origins: _Optional[_Iterable[str]] = ..., websocket_drain_grace_ms: _Optional[int] = ..., gil_stall_timeout_ms: _Optional[int] = ..., static_dirs: _Optional[_Iterable[_Union[StaticDir, _Mapping]]] = ..., build_when: _Optional[str] = ..., build_extras: _Optional[_Iterable[str]] = ..., build_groups: _Optional[_Iterable[str]] = ..., bytecode: _Optional[str] = ..., handoff: _Optional[str] = ..., build_source_builds: _Optional[bool] = ..., build_compile_bytecode: _Optional[bool] = ..., exit_grace_ms: _Optional[int] = ..., metadata: _Optional[_Mapping[str, str]] = ..., max_surge: _Optional[int] = ..., max_unavailable: _Optional[int] = ..., initial_processes: _Optional[int] = ..., group_initial_processes: _Optional[_Mapping[str, int]] = ..., restart: _Optional[_Union[RestartSettings, _Mapping]] = ..., liveness: _Optional[_Union[LivenessSettings, _Mapping]] = ..., start_timeout_ms: _Optional[int] = ..., wait_services: _Optional[bool] = ..., deploy_file: _Optional[str] = ..., deploy_file_path: _Optional[str] = ..., stored_source: _Optional[str] = ..., planned_source: _Optional[str] = ..., packed_from: _Optional[str] = ...) -> None: ...
 
 class RestartSettings(_message.Message):
     __slots__ = ("policy", "success_exit_codes", "delay_ms", "max_delay_ms", "stable_after_ms", "give_up_after")
@@ -1213,7 +1301,7 @@ class LivenessSettings(_message.Message):
     def __init__(self, path: _Optional[str] = ..., interval_ms: _Optional[int] = ..., timeout_ms: _Optional[int] = ..., failures: _Optional[int] = ...) -> None: ...
 
 class DeployPlan(_message.Message):
-    __slots__ = ("app", "release", "new_app", "description", "settings", "builds", "serving", "hold", "retain_ms", "retain_workers", "refusals", "retained", "env", "metadata", "places", "vars", "named_error", "commands", "lowered", "deploy_file", "file_changes", "planned_source", "source_notes")
+    __slots__ = ("app", "release", "new_app", "description", "settings", "builds", "serving", "hold", "retain_ms", "retain_workers", "refusals", "retained", "env", "metadata", "places", "vars", "named_error", "commands", "lowered", "deploy_file", "file_changes", "planned_source", "source_notes", "deployment", "deployment_origin", "notes", "warnings")
     class MetadataEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -1244,6 +1332,10 @@ class DeployPlan(_message.Message):
     FILE_CHANGES_FIELD_NUMBER: _ClassVar[int]
     PLANNED_SOURCE_FIELD_NUMBER: _ClassVar[int]
     SOURCE_NOTES_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_ORIGIN_FIELD_NUMBER: _ClassVar[int]
+    NOTES_FIELD_NUMBER: _ClassVar[int]
+    WARNINGS_FIELD_NUMBER: _ClassVar[int]
     app: str
     release: str
     new_app: bool
@@ -1267,7 +1359,11 @@ class DeployPlan(_message.Message):
     file_changes: _containers.RepeatedScalarFieldContainer[str]
     planned_source: StoredSource
     source_notes: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, app: _Optional[str] = ..., release: _Optional[str] = ..., new_app: _Optional[bool] = ..., description: _Optional[str] = ..., settings: _Optional[_Iterable[_Union[DeploySetting, _Mapping]]] = ..., builds: _Optional[bool] = ..., serving: _Optional[str] = ..., hold: _Optional[bool] = ..., retain_ms: _Optional[int] = ..., retain_workers: _Optional[int] = ..., refusals: _Optional[_Iterable[str]] = ..., retained: _Optional[str] = ..., env: _Optional[_Iterable[_Union[DeployEnv, _Mapping]]] = ..., metadata: _Optional[_Mapping[str, str]] = ..., places: _Optional[_Iterable[_Union[NamedValue, _Mapping]]] = ..., vars: _Optional[_Iterable[_Union[NamedValue, _Mapping]]] = ..., named_error: _Optional[str] = ..., commands: _Optional[_Iterable[_Union[PlannedCommand, _Mapping]]] = ..., lowered: _Optional[_Iterable[str]] = ..., deploy_file: _Optional[str] = ..., file_changes: _Optional[_Iterable[str]] = ..., planned_source: _Optional[_Union[StoredSource, _Mapping]] = ..., source_notes: _Optional[_Iterable[str]] = ...) -> None: ...
+    deployment: str
+    deployment_origin: str
+    notes: _containers.RepeatedScalarFieldContainer[str]
+    warnings: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, app: _Optional[str] = ..., release: _Optional[str] = ..., new_app: _Optional[bool] = ..., description: _Optional[str] = ..., settings: _Optional[_Iterable[_Union[DeploySetting, _Mapping]]] = ..., builds: _Optional[bool] = ..., serving: _Optional[str] = ..., hold: _Optional[bool] = ..., retain_ms: _Optional[int] = ..., retain_workers: _Optional[int] = ..., refusals: _Optional[_Iterable[str]] = ..., retained: _Optional[str] = ..., env: _Optional[_Iterable[_Union[DeployEnv, _Mapping]]] = ..., metadata: _Optional[_Mapping[str, str]] = ..., places: _Optional[_Iterable[_Union[NamedValue, _Mapping]]] = ..., vars: _Optional[_Iterable[_Union[NamedValue, _Mapping]]] = ..., named_error: _Optional[str] = ..., commands: _Optional[_Iterable[_Union[PlannedCommand, _Mapping]]] = ..., lowered: _Optional[_Iterable[str]] = ..., deploy_file: _Optional[str] = ..., file_changes: _Optional[_Iterable[str]] = ..., planned_source: _Optional[_Union[StoredSource, _Mapping]] = ..., source_notes: _Optional[_Iterable[str]] = ..., deployment: _Optional[str] = ..., deployment_origin: _Optional[str] = ..., notes: _Optional[_Iterable[str]] = ..., warnings: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class PlannedCommand(_message.Message):
     __slots__ = ("kind", "name", "layer", "written", "lines", "later", "error", "instances")
@@ -1336,7 +1432,7 @@ class StaticDir(_message.Message):
     def __init__(self, path: _Optional[str] = ..., dir: _Optional[str] = ...) -> None: ...
 
 class EnvEntry(_message.Message):
-    __slots__ = ("name", "value", "secret_store", "secret_key", "as_file", "place", "template", "input")
+    __slots__ = ("name", "value", "secret_store", "secret_key", "as_file", "place", "template", "input", "secret")
     NAME_FIELD_NUMBER: _ClassVar[int]
     VALUE_FIELD_NUMBER: _ClassVar[int]
     SECRET_STORE_FIELD_NUMBER: _ClassVar[int]
@@ -1345,6 +1441,7 @@ class EnvEntry(_message.Message):
     PLACE_FIELD_NUMBER: _ClassVar[int]
     TEMPLATE_FIELD_NUMBER: _ClassVar[int]
     INPUT_FIELD_NUMBER: _ClassVar[int]
+    SECRET_FIELD_NUMBER: _ClassVar[int]
     name: str
     value: str
     secret_store: str
@@ -1353,7 +1450,8 @@ class EnvEntry(_message.Message):
     place: str
     template: str
     input: str
-    def __init__(self, name: _Optional[str] = ..., value: _Optional[str] = ..., secret_store: _Optional[str] = ..., secret_key: _Optional[str] = ..., as_file: _Optional[bool] = ..., place: _Optional[str] = ..., template: _Optional[str] = ..., input: _Optional[str] = ...) -> None: ...
+    secret: str
+    def __init__(self, name: _Optional[str] = ..., value: _Optional[str] = ..., secret_store: _Optional[str] = ..., secret_key: _Optional[str] = ..., as_file: _Optional[bool] = ..., place: _Optional[str] = ..., template: _Optional[str] = ..., input: _Optional[str] = ..., secret: _Optional[str] = ...) -> None: ...
 
 class ListReleasesRequest(_message.Message):
     __slots__ = ("app", "disk")
@@ -1925,7 +2023,7 @@ class GroupScale(_message.Message):
     def __init__(self, group: _Optional[str] = ..., mode: _Optional[str] = ..., min_workers: _Optional[int] = ..., max_workers: _Optional[int] = ..., desired: _Optional[int] = ..., ready: _Optional[int] = ..., pinned: _Optional[bool] = ..., advisory: _Optional[bool] = ..., slots_busy: _Optional[float] = ..., slots_total: _Optional[float] = ..., idle_workers: _Optional[float] = ..., queue_wait_p95_ms: _Optional[float] = ..., last_decision: _Optional[str] = ..., last_decision_age_ms: _Optional[int] = ..., reaps_last_hour: _Optional[int] = ..., churn_budget: _Optional[int] = ..., suspended: _Optional[bool] = ..., policy: _Optional[str] = ..., scale_outs: _Optional[int] = ..., scale_ins: _Optional[int] = ..., floor: _Optional[int] = ..., ceiling: _Optional[int] = ..., capacity_from: _Optional[_Iterable[str]] = ..., scale_in_held: _Optional[bool] = ..., worker_cpu: _Optional[float] = ..., gil_wait_p95_ms: _Optional[float] = ..., loop_lag_p95_ms: _Optional[float] = ..., bottleneck: _Optional[str] = ..., diagnosis: _Optional[str] = ..., advice: _Optional[str] = ..., gc_share: _Optional[float] = ..., handoff_queue_wait_p95_ms: _Optional[float] = ..., cap: _Optional[int] = ..., cap_from: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class Release(_message.Message):
-    __slots__ = ("app", "id", "state", "message", "source", "entrypoint", "interface", "python", "processes", "threads", "sync_threads", "concurrency", "serving", "created_unix_ms", "resource_version", "workers", "retained_until_unix_ms", "kind", "profile", "instances", "command", "mounts", "groups", "detected_interface", "websockets", "python_version", "python_tag", "python_request", "environment", "build_when", "bytecode", "server_instances", "host_running", "disk_bytes", "disk_freed_bytes", "instrumentation", "gates", "traffic", "detour", "metadata", "notice", "number", "max_surge", "max_unavailable", "surge_allowance", "surge_short", "restart", "initial_processes", "places", "vars", "named_error", "lowered", "stored_source")
+    __slots__ = ("app", "id", "state", "message", "source", "entrypoint", "interface", "python", "processes", "threads", "sync_threads", "concurrency", "serving", "created_unix_ms", "resource_version", "workers", "retained_until_unix_ms", "kind", "profile", "instances", "command", "mounts", "groups", "detected_interface", "websockets", "python_version", "python_tag", "python_request", "environment", "build_when", "bytecode", "server_instances", "host_running", "disk_bytes", "disk_freed_bytes", "instrumentation", "gates", "traffic", "detour", "metadata", "notice", "number", "max_surge", "max_unavailable", "surge_allowance", "surge_short", "restart", "initial_processes", "places", "vars", "named_error", "lowered", "stored_source", "deployment", "deployment_origin", "deploy_notes", "deploy_warnings", "client_classes", "secrets", "revision_note")
     class MetadataEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -1986,6 +2084,13 @@ class Release(_message.Message):
     NAMED_ERROR_FIELD_NUMBER: _ClassVar[int]
     LOWERED_FIELD_NUMBER: _ClassVar[int]
     STORED_SOURCE_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_ORIGIN_FIELD_NUMBER: _ClassVar[int]
+    DEPLOY_NOTES_FIELD_NUMBER: _ClassVar[int]
+    DEPLOY_WARNINGS_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_CLASSES_FIELD_NUMBER: _ClassVar[int]
+    SECRETS_FIELD_NUMBER: _ClassVar[int]
+    REVISION_NOTE_FIELD_NUMBER: _ClassVar[int]
     app: str
     id: str
     state: str
@@ -2039,7 +2144,14 @@ class Release(_message.Message):
     named_error: str
     lowered: _containers.RepeatedScalarFieldContainer[str]
     stored_source: StoredSource
-    def __init__(self, app: _Optional[str] = ..., id: _Optional[str] = ..., state: _Optional[str] = ..., message: _Optional[str] = ..., source: _Optional[str] = ..., entrypoint: _Optional[str] = ..., interface: _Optional[str] = ..., python: _Optional[str] = ..., processes: _Optional[int] = ..., threads: _Optional[int] = ..., sync_threads: _Optional[int] = ..., concurrency: _Optional[int] = ..., serving: _Optional[bool] = ..., created_unix_ms: _Optional[int] = ..., resource_version: _Optional[int] = ..., workers: _Optional[_Iterable[_Union[Worker, _Mapping]]] = ..., retained_until_unix_ms: _Optional[int] = ..., kind: _Optional[str] = ..., profile: _Optional[str] = ..., instances: _Optional[int] = ..., command: _Optional[_Iterable[str]] = ..., mounts: _Optional[_Iterable[_Union[ReleaseMount, _Mapping]]] = ..., groups: _Optional[_Iterable[_Union[ReleaseGroup, _Mapping]]] = ..., detected_interface: _Optional[str] = ..., websockets: _Optional[int] = ..., python_version: _Optional[str] = ..., python_tag: _Optional[str] = ..., python_request: _Optional[str] = ..., environment: _Optional[str] = ..., build_when: _Optional[str] = ..., bytecode: _Optional[str] = ..., server_instances: _Optional[_Iterable[_Union[ServerInstance, _Mapping]]] = ..., host_running: _Optional[bool] = ..., disk_bytes: _Optional[int] = ..., disk_freed_bytes: _Optional[int] = ..., instrumentation: _Optional[_Iterable[str]] = ..., gates: _Optional[_Iterable[_Union[GatePassed, _Mapping]]] = ..., traffic: _Optional[str] = ..., detour: _Optional[_Union[Detour, _Mapping]] = ..., metadata: _Optional[_Mapping[str, str]] = ..., notice: _Optional[str] = ..., number: _Optional[int] = ..., max_surge: _Optional[int] = ..., max_unavailable: _Optional[int] = ..., surge_allowance: _Optional[int] = ..., surge_short: _Optional[str] = ..., restart: _Optional[_Union[RestartStatus, _Mapping]] = ..., initial_processes: _Optional[int] = ..., places: _Optional[_Iterable[_Union[NamedValue, _Mapping]]] = ..., vars: _Optional[_Iterable[_Union[NamedValue, _Mapping]]] = ..., named_error: _Optional[str] = ..., lowered: _Optional[_Iterable[str]] = ..., stored_source: _Optional[_Union[StoredSource, _Mapping]] = ...) -> None: ...
+    deployment: str
+    deployment_origin: str
+    deploy_notes: _containers.RepeatedScalarFieldContainer[str]
+    deploy_warnings: _containers.RepeatedScalarFieldContainer[str]
+    client_classes: _containers.RepeatedScalarFieldContainer[str]
+    secrets: _containers.RepeatedScalarFieldContainer[str]
+    revision_note: str
+    def __init__(self, app: _Optional[str] = ..., id: _Optional[str] = ..., state: _Optional[str] = ..., message: _Optional[str] = ..., source: _Optional[str] = ..., entrypoint: _Optional[str] = ..., interface: _Optional[str] = ..., python: _Optional[str] = ..., processes: _Optional[int] = ..., threads: _Optional[int] = ..., sync_threads: _Optional[int] = ..., concurrency: _Optional[int] = ..., serving: _Optional[bool] = ..., created_unix_ms: _Optional[int] = ..., resource_version: _Optional[int] = ..., workers: _Optional[_Iterable[_Union[Worker, _Mapping]]] = ..., retained_until_unix_ms: _Optional[int] = ..., kind: _Optional[str] = ..., profile: _Optional[str] = ..., instances: _Optional[int] = ..., command: _Optional[_Iterable[str]] = ..., mounts: _Optional[_Iterable[_Union[ReleaseMount, _Mapping]]] = ..., groups: _Optional[_Iterable[_Union[ReleaseGroup, _Mapping]]] = ..., detected_interface: _Optional[str] = ..., websockets: _Optional[int] = ..., python_version: _Optional[str] = ..., python_tag: _Optional[str] = ..., python_request: _Optional[str] = ..., environment: _Optional[str] = ..., build_when: _Optional[str] = ..., bytecode: _Optional[str] = ..., server_instances: _Optional[_Iterable[_Union[ServerInstance, _Mapping]]] = ..., host_running: _Optional[bool] = ..., disk_bytes: _Optional[int] = ..., disk_freed_bytes: _Optional[int] = ..., instrumentation: _Optional[_Iterable[str]] = ..., gates: _Optional[_Iterable[_Union[GatePassed, _Mapping]]] = ..., traffic: _Optional[str] = ..., detour: _Optional[_Union[Detour, _Mapping]] = ..., metadata: _Optional[_Mapping[str, str]] = ..., notice: _Optional[str] = ..., number: _Optional[int] = ..., max_surge: _Optional[int] = ..., max_unavailable: _Optional[int] = ..., surge_allowance: _Optional[int] = ..., surge_short: _Optional[str] = ..., restart: _Optional[_Union[RestartStatus, _Mapping]] = ..., initial_processes: _Optional[int] = ..., places: _Optional[_Iterable[_Union[NamedValue, _Mapping]]] = ..., vars: _Optional[_Iterable[_Union[NamedValue, _Mapping]]] = ..., named_error: _Optional[str] = ..., lowered: _Optional[_Iterable[str]] = ..., stored_source: _Optional[_Union[StoredSource, _Mapping]] = ..., deployment: _Optional[str] = ..., deployment_origin: _Optional[str] = ..., deploy_notes: _Optional[_Iterable[str]] = ..., deploy_warnings: _Optional[_Iterable[str]] = ..., client_classes: _Optional[_Iterable[str]] = ..., secrets: _Optional[_Iterable[str]] = ..., revision_note: _Optional[str] = ...) -> None: ...
 
 class NamedValue(_message.Message):
     __slots__ = ("name", "value", "layer", "written", "undeclared")
@@ -2424,7 +2536,7 @@ class RestartDaemonResponse(_message.Message):
     def __init__(self, executable: _Optional[str] = ...) -> None: ...
 
 class ApplyConfigRequest(_message.Message):
-    __slots__ = ("document", "dry_run", "prune", "override_freeze", "hold", "no_wait", "retain_ms", "retain_workers", "documents", "prune_all", "remove_data")
+    __slots__ = ("document", "dry_run", "prune", "override_freeze", "hold", "no_wait", "retain_ms", "retain_workers", "documents", "prune_all", "remove_data", "prune_default", "document_files")
     DOCUMENT_FIELD_NUMBER: _ClassVar[int]
     DRY_RUN_FIELD_NUMBER: _ClassVar[int]
     PRUNE_FIELD_NUMBER: _ClassVar[int]
@@ -2436,6 +2548,8 @@ class ApplyConfigRequest(_message.Message):
     DOCUMENTS_FIELD_NUMBER: _ClassVar[int]
     PRUNE_ALL_FIELD_NUMBER: _ClassVar[int]
     REMOVE_DATA_FIELD_NUMBER: _ClassVar[int]
+    PRUNE_DEFAULT_FIELD_NUMBER: _ClassVar[int]
+    DOCUMENT_FILES_FIELD_NUMBER: _ClassVar[int]
     document: str
     dry_run: bool
     prune: bool
@@ -2447,7 +2561,9 @@ class ApplyConfigRequest(_message.Message):
     documents: _containers.RepeatedScalarFieldContainer[str]
     prune_all: bool
     remove_data: bool
-    def __init__(self, document: _Optional[str] = ..., dry_run: _Optional[bool] = ..., prune: _Optional[bool] = ..., override_freeze: _Optional[bool] = ..., hold: _Optional[bool] = ..., no_wait: _Optional[bool] = ..., retain_ms: _Optional[int] = ..., retain_workers: _Optional[int] = ..., documents: _Optional[_Iterable[str]] = ..., prune_all: _Optional[bool] = ..., remove_data: _Optional[bool] = ...) -> None: ...
+    prune_default: bool
+    document_files: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, document: _Optional[str] = ..., dry_run: _Optional[bool] = ..., prune: _Optional[bool] = ..., override_freeze: _Optional[bool] = ..., hold: _Optional[bool] = ..., no_wait: _Optional[bool] = ..., retain_ms: _Optional[int] = ..., retain_workers: _Optional[int] = ..., documents: _Optional[_Iterable[str]] = ..., prune_all: _Optional[bool] = ..., remove_data: _Optional[bool] = ..., prune_default: _Optional[bool] = ..., document_files: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class ListDeploymentsRequest(_message.Message):
     __slots__ = ()
@@ -2474,12 +2590,14 @@ class ListDeploymentsResponse(_message.Message):
     def __init__(self, deployments: _Optional[_Iterable[_Union[Deployment, _Mapping]]] = ...) -> None: ...
 
 class DiffConfigRequest(_message.Message):
-    __slots__ = ("document", "documents")
+    __slots__ = ("document", "documents", "document_files")
     DOCUMENT_FIELD_NUMBER: _ClassVar[int]
     DOCUMENTS_FIELD_NUMBER: _ClassVar[int]
+    DOCUMENT_FILES_FIELD_NUMBER: _ClassVar[int]
     document: str
     documents: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, document: _Optional[str] = ..., documents: _Optional[_Iterable[str]] = ...) -> None: ...
+    document_files: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, document: _Optional[str] = ..., documents: _Optional[_Iterable[str]] = ..., document_files: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class ConfigReport(_message.Message):
     __slots__ = ("errors", "warnings", "changes", "unchanged", "applied", "notes", "snapshot_error")
@@ -2554,7 +2672,7 @@ class ListHostsResponse(_message.Message):
     def __init__(self, hosts: _Optional[_Iterable[_Union[Host, _Mapping]]] = ...) -> None: ...
 
 class Host(_message.Message):
-    __slots__ = ("name", "names", "listeners", "tls", "certificate", "canonical", "https_redirect", "use_canonical_name", "default", "canonical_redirect", "max_body_size", "timeouts", "access_log", "compression", "request_headers", "response_headers", "maintenance", "access_log_format", "access_log_file", "access_log_query", "deployment", "automatic")
+    __slots__ = ("name", "names", "listeners", "tls", "certificate", "canonical", "https_redirect", "use_canonical_name", "default", "canonical_redirect", "max_body_size", "timeouts", "access_log", "compression", "request_headers", "response_headers", "maintenance", "access_log_format", "access_log_file", "access_log_query", "deployment", "automatic", "https_redirect_permanent", "canonical_redirect_permanent")
     class TimeoutsEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -2584,6 +2702,8 @@ class Host(_message.Message):
     ACCESS_LOG_QUERY_FIELD_NUMBER: _ClassVar[int]
     DEPLOYMENT_FIELD_NUMBER: _ClassVar[int]
     AUTOMATIC_FIELD_NUMBER: _ClassVar[int]
+    HTTPS_REDIRECT_PERMANENT_FIELD_NUMBER: _ClassVar[int]
+    CANONICAL_REDIRECT_PERMANENT_FIELD_NUMBER: _ClassVar[int]
     name: str
     names: _containers.RepeatedScalarFieldContainer[str]
     listeners: _containers.RepeatedScalarFieldContainer[str]
@@ -2606,7 +2726,9 @@ class Host(_message.Message):
     access_log_query: str
     deployment: str
     automatic: bool
-    def __init__(self, name: _Optional[str] = ..., names: _Optional[_Iterable[str]] = ..., listeners: _Optional[_Iterable[str]] = ..., tls: _Optional[bool] = ..., certificate: _Optional[str] = ..., canonical: _Optional[str] = ..., https_redirect: _Optional[bool] = ..., use_canonical_name: _Optional[bool] = ..., default: _Optional[bool] = ..., canonical_redirect: _Optional[bool] = ..., max_body_size: _Optional[str] = ..., timeouts: _Optional[_Mapping[str, str]] = ..., access_log: _Optional[str] = ..., compression: _Optional[str] = ..., request_headers: _Optional[str] = ..., response_headers: _Optional[str] = ..., maintenance: _Optional[bool] = ..., access_log_format: _Optional[str] = ..., access_log_file: _Optional[str] = ..., access_log_query: _Optional[str] = ..., deployment: _Optional[str] = ..., automatic: _Optional[bool] = ...) -> None: ...
+    https_redirect_permanent: bool
+    canonical_redirect_permanent: bool
+    def __init__(self, name: _Optional[str] = ..., names: _Optional[_Iterable[str]] = ..., listeners: _Optional[_Iterable[str]] = ..., tls: _Optional[bool] = ..., certificate: _Optional[str] = ..., canonical: _Optional[str] = ..., https_redirect: _Optional[bool] = ..., use_canonical_name: _Optional[bool] = ..., default: _Optional[bool] = ..., canonical_redirect: _Optional[bool] = ..., max_body_size: _Optional[str] = ..., timeouts: _Optional[_Mapping[str, str]] = ..., access_log: _Optional[str] = ..., compression: _Optional[str] = ..., request_headers: _Optional[str] = ..., response_headers: _Optional[str] = ..., maintenance: _Optional[bool] = ..., access_log_format: _Optional[str] = ..., access_log_file: _Optional[str] = ..., access_log_query: _Optional[str] = ..., deployment: _Optional[str] = ..., automatic: _Optional[bool] = ..., https_redirect_permanent: _Optional[bool] = ..., canonical_redirect_permanent: _Optional[bool] = ...) -> None: ...
 
 class ListRoutesRequest(_message.Message):
     __slots__ = ()
@@ -2619,7 +2741,7 @@ class ListRoutesResponse(_message.Message):
     def __init__(self, routes: _Optional[_Iterable[_Union[Route, _Mapping]]] = ...) -> None: ...
 
 class Route(_message.Message):
-    __slots__ = ("host", "path", "app", "static_dir", "fallback_app", "traffic", "sticky", "hash_key", "internal", "accept_redirects_from", "auth", "upstream", "fallback_upstream", "upload", "max_body_size", "client_classes", "traffic_classes", "timeouts", "compression", "request_headers", "response_headers", "strip_prefix", "deployment", "automatic")
+    __slots__ = ("host", "path", "app", "static_dir", "fallback_app", "traffic", "sticky", "hash_key", "internal", "accept_redirects_from", "auth", "upstream", "fallback_upstream", "upload", "max_body_size", "client_classes", "traffic_classes", "timeouts", "compression", "request_headers", "response_headers", "strip_prefix", "deployment", "automatic", "chunked_body", "request_encoding")
     class TrafficClassesEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -2658,6 +2780,8 @@ class Route(_message.Message):
     STRIP_PREFIX_FIELD_NUMBER: _ClassVar[int]
     DEPLOYMENT_FIELD_NUMBER: _ClassVar[int]
     AUTOMATIC_FIELD_NUMBER: _ClassVar[int]
+    CHUNKED_BODY_FIELD_NUMBER: _ClassVar[int]
+    REQUEST_ENCODING_FIELD_NUMBER: _ClassVar[int]
     host: str
     path: str
     app: str
@@ -2682,7 +2806,9 @@ class Route(_message.Message):
     strip_prefix: str
     deployment: str
     automatic: bool
-    def __init__(self, host: _Optional[str] = ..., path: _Optional[str] = ..., app: _Optional[str] = ..., static_dir: _Optional[str] = ..., fallback_app: _Optional[str] = ..., traffic: _Optional[_Iterable[_Union[TrafficShare, _Mapping]]] = ..., sticky: _Optional[bool] = ..., hash_key: _Optional[str] = ..., internal: _Optional[bool] = ..., accept_redirects_from: _Optional[_Iterable[str]] = ..., auth: _Optional[str] = ..., upstream: _Optional[str] = ..., fallback_upstream: _Optional[str] = ..., upload: _Optional[str] = ..., max_body_size: _Optional[str] = ..., client_classes: _Optional[_Iterable[str]] = ..., traffic_classes: _Optional[_Mapping[str, str]] = ..., timeouts: _Optional[_Mapping[str, str]] = ..., compression: _Optional[str] = ..., request_headers: _Optional[str] = ..., response_headers: _Optional[str] = ..., strip_prefix: _Optional[str] = ..., deployment: _Optional[str] = ..., automatic: _Optional[bool] = ...) -> None: ...
+    chunked_body: str
+    request_encoding: str
+    def __init__(self, host: _Optional[str] = ..., path: _Optional[str] = ..., app: _Optional[str] = ..., static_dir: _Optional[str] = ..., fallback_app: _Optional[str] = ..., traffic: _Optional[_Iterable[_Union[TrafficShare, _Mapping]]] = ..., sticky: _Optional[bool] = ..., hash_key: _Optional[str] = ..., internal: _Optional[bool] = ..., accept_redirects_from: _Optional[_Iterable[str]] = ..., auth: _Optional[str] = ..., upstream: _Optional[str] = ..., fallback_upstream: _Optional[str] = ..., upload: _Optional[str] = ..., max_body_size: _Optional[str] = ..., client_classes: _Optional[_Iterable[str]] = ..., traffic_classes: _Optional[_Mapping[str, str]] = ..., timeouts: _Optional[_Mapping[str, str]] = ..., compression: _Optional[str] = ..., request_headers: _Optional[str] = ..., response_headers: _Optional[str] = ..., strip_prefix: _Optional[str] = ..., deployment: _Optional[str] = ..., automatic: _Optional[bool] = ..., chunked_body: _Optional[str] = ..., request_encoding: _Optional[str] = ...) -> None: ...
 
 class ListServicesRequest(_message.Message):
     __slots__ = ("names", "app")

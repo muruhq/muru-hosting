@@ -337,7 +337,7 @@ def test_a_caller_the_hub_refuses_is_answered_before_the_archive_is_sent(
         return client.post(
             f"/api/v1/sites/alice/blog/deploys?sha256={SHA256}{query}",
             content_type="application/gzip",
-            **{"muru.precheck": True, "CONTENT_LENGTH": str(len(ARCHIVE)), **bearer(secret)},  # type: ignore[arg-type]
+            **{"muru.upload_precheck": True, "CONTENT_LENGTH": str(len(ARCHIVE)), **bearer(secret)},  # type: ignore[arg-type]
         )
 
     # The edge asks with the headers alone, and goes on to read the body

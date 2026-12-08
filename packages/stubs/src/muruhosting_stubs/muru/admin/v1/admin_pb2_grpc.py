@@ -5,7 +5,7 @@ import warnings
 
 from muruhosting_stubs.muru.admin.v1 import admin_pb2 as muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2
 
-GRPC_GENERATED_VERSION = '1.85.4'
+GRPC_GENERATED_VERSION = '1.86.0'
 GRPC_VERSION = grpc.__version__
 _version_not_supported = False
 
@@ -288,6 +288,21 @@ class AdminStub:
                 '/muru.admin.v1.Admin/PruneLogs',
                 request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PruneLogsRequest.SerializeToString,
                 response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PruneLogsResponse.FromString,
+                _registered_method=True)
+        self.SetSecret = channel.unary_unary(
+                '/muru.admin.v1.Admin/SetSecret',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.SetSecretRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.Secret.FromString,
+                _registered_method=True)
+        self.RemoveSecret = channel.unary_unary(
+                '/muru.admin.v1.Admin/RemoveSecret',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveSecretRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.Secret.FromString,
+                _registered_method=True)
+        self.ListSecrets = channel.unary_unary(
+                '/muru.admin.v1.Admin/ListSecrets',
+                request_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListSecretsRequest.SerializeToString,
+                response_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListSecretsResponse.FromString,
                 _registered_method=True)
         self.ListCertificates = channel.unary_unary(
                 '/muru.admin.v1.Admin/ListCertificates',
@@ -815,9 +830,37 @@ class AdminServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def ListCertificates(self, request, context):
+    def SetSecret(self, request, context):
         """The certificates of the daemon's store and those its hosts and listeners serve.
+        Issue 1228: the values of a file secret store the
+        daemon's file marks writable. A call names a store and a key, or an
+        application and a secret by the name its project gives it, for which
+        the daemon finds the store and key as a deploy would: the
+        application's binding, then the daemon's default. A key is checked
+        by every call, a removal included. No call gives a value back, and
+        none is written to an event, a log, the state store or an export.
         """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RemoveSecret(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListSecrets(self, request, context):
+        """The keys of a file store that have a value, or the secrets of one
+        application, each with when it was last set and the applications'
+        secrets that reach it; never a value.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListCertificates(self, request, context):
+        """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
@@ -1308,6 +1351,21 @@ def add_AdminServicer_to_server(servicer, server):
                     servicer.PruneLogs,
                     request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PruneLogsRequest.FromString,
                     response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PruneLogsResponse.SerializeToString,
+            ),
+            'SetSecret': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetSecret,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.SetSecretRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.Secret.SerializeToString,
+            ),
+            'RemoveSecret': grpc.unary_unary_rpc_method_handler(
+                    servicer.RemoveSecret,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveSecretRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.Secret.SerializeToString,
+            ),
+            'ListSecrets': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListSecrets,
+                    request_deserializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListSecretsRequest.FromString,
+                    response_serializer=muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListSecretsResponse.SerializeToString,
             ),
             'ListCertificates': grpc.unary_unary_rpc_method_handler(
                     servicer.ListCertificates,
@@ -2842,6 +2900,87 @@ class Admin:
             '/muru.admin.v1.Admin/PruneLogs',
             muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PruneLogsRequest.SerializeToString,
             muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.PruneLogsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetSecret(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/SetSecret',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.SetSecretRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.Secret.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RemoveSecret(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/RemoveSecret',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.RemoveSecretRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.Secret.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListSecrets(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/muru.admin.v1.Admin/ListSecrets',
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListSecretsRequest.SerializeToString,
+            muruhosting__stubs_dot_muru_dot_admin_dot_v1_dot_admin__pb2.ListSecretsResponse.FromString,
             options,
             channel_credentials,
             insecure,

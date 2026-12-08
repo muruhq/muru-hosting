@@ -6,7 +6,7 @@ then hands the view the request with an empty body and the stored file in
 `muru.uploads` (the `[[tool.muru.requests]]` rule in `pyproject.toml`).
 The test client and Django's live server have no edge, so this middleware,
 outermost in the test settings, does the same for a request that arrives
-without one. A test that sets `muru.precheck` or `muru.uploads` itself is
+without one. A test that sets `muru.upload_precheck` or `muru.uploads` itself is
 passed through unchanged.
 """
 
@@ -38,7 +38,7 @@ class Edge:
             request.method != "POST"
             or not COVERED.fullmatch(request.path_info)
             or not isinstance(environ, dict)
-            or "muru.precheck" in environ
+            or "muru.upload_precheck" in environ
             or "muru.uploads" in environ
         ):
             return self.get_response(request)
@@ -82,7 +82,7 @@ class Edge:
         copied["wsgi.input"] = io.BytesIO(b"")
 
         if precheck:
-            copied["muru.precheck"] = True
+            copied["muru.upload_precheck"] = True
         else:
             copied["CONTENT_LENGTH"] = "0"
 

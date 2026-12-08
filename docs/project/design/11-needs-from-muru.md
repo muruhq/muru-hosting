@@ -11,7 +11,7 @@ maintained.
 This section is the list of what the design takes from Muru, and of what
 Muru lacks. It is kept current: a gap found in the work is added here and
 filed in Muru's tracker in the same change, and an entry is updated when
-Muru closes it. The pinned Muru release is 0.1.0a42.
+Muru closes it. The pinned Muru release is 0.1.0a43.
 
 ## 11.1 Muru issues the design builds on
 
