@@ -56,7 +56,8 @@ CALLS = (
     Call(
         "POST",
         f"{SITE}/deploys",
-        "Deploy the source archive in the request's body",
+        "Deploy the source archive in the request's body, which may be sent compressed "
+        "with a Content-Encoding of gzip, zstd or br",
         deploy_token=True,
         query={
             "sha256": "The archive's SHA-256, as 64 hexadecimal digits (required)",
@@ -79,6 +80,7 @@ CALLS = (
         answers={
             202: "The deploy, queued, with what the site's deploy policy changed of it",
             413: "The archive is larger than the hub takes",
+            415: "The body has a Content-Encoding other than gzip, zstd or br",
         },
     ),
     Call("GET", f"{SITE}/deploys/{{deploy}}", "How far one deploy has got", deploy_token=True),

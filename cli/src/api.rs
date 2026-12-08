@@ -6,11 +6,13 @@
 
 use std::fmt;
 use std::fs::File;
-use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use serde_json::Value;
 
 /// What the hub said when it refused a call.
@@ -69,6 +71,23 @@ pub fn query(pairs: &[(&str, String)]) -> String {
         .map(|(name, given)| format!("{name}={}", encode(given)))
         .collect::<Vec<_>>()
         .join("&")
+}
+
+/// Gzip a file into one beside it, named for it with `.gz` added, and say where.
+pub fn compress(archive: &Path) -> Result<PathBuf> {
+    let mut name = archive.as_os_str().to_owned();
+    name.push(".gz");
+    let compressed = PathBuf::from(name);
+
+    let mut plain = File::open(archive).with_context(|| format!("reading {}", archive.display()))?;
+    let written = File::create(&compressed).with_context(|| format!("writing {}", compressed.display()))?;
+    let mut encoder = GzEncoder::new(BufWriter::new(written), Compression::default());
+
+    io::copy(&mut plain, &mut encoder)
+        .and_then(|_| encoder.finish()?.flush())
+        .with_context(|| format!("compressing {}", archive.display()))?;
+
+    Ok(compressed)
 }
 
 impl Api {
@@ -159,13 +178,18 @@ impl Api {
 
     /// Send a source archive, a tar file as muructl packed it, as a request's body.
     ///
-    /// It is read from its file as it is sent and never held whole in memory.
+    /// The body is the tar file gzipped, sent with `Content-Encoding: gzip`,
+    /// which the hub's edge decodes, so the digest the hub checks is still
+    /// the tar file's. It is compressed into a file beside the archive and
+    /// read from there as it is sent, never held whole in memory.
     pub fn upload(&self, path: &str, archive: &Path) -> Result<Value> {
-        let file = File::open(archive).with_context(|| format!("reading {}", archive.display()))?;
+        let compressed = compress(archive)?;
+        let file = File::open(&compressed).with_context(|| format!("reading {}", compressed.display()))?;
         let size = file.metadata()?.len();
         let request = self
             .request("POST", path)
             .set("Content-Type", "application/x-tar")
+            .set("Content-Encoding", "gzip")
             .set("Content-Length", &size.to_string())
             .timeout(Duration::from_secs(1800));
 
@@ -218,5 +242,25 @@ mod tests {
         ]);
 
         assert_eq!(written, "description=From%20a%20laptop%20%26%20back&ref=feat%2Fx");
+    }
+
+    #[test]
+    fn a_compressed_file_holds_the_same_bytes_and_is_smaller() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("source.tar");
+        let plain = b"the same line of a source file\n".repeat(400);
+        std::fs::write(&archive, &plain).unwrap();
+
+        let compressed = compress(&archive).unwrap();
+        let mut read = Vec::new();
+        io::Read::read_to_end(
+            &mut flate2::read::GzDecoder::new(File::open(&compressed).unwrap()),
+            &mut read,
+        )
+        .unwrap();
+
+        assert_eq!(compressed, dir.path().join("source.tar.gz"));
+        assert_eq!(read, plain);
+        assert!(std::fs::metadata(&compressed).unwrap().len() < plain.len() as u64 / 10);
     }
 }

@@ -122,7 +122,11 @@ exclusive = true
 # a caller the hub refuses sends nothing and no thread of the hub's waits
 # while a large archive arrives. The body may be as large as the default
 # of the hub's own limit, HUB_MAX_ARCHIVE_BYTES, which is raised here with
-# it. The request's deadline starts once the body has arrived.
+# it. The request's deadline starts once the body has arrived. A body sent
+# with a Content-Encoding is decoded by the edge, which stores and hashes
+# the decoded file and holds both what was sent and what it decodes to
+# within the limit, so the command line tool compresses an archive on its
+# way and the digest stays the tar file's.
 
 [[tool.muru.requests]]
 paths = ["/api/v1/sites/*/*/deploys"]
@@ -131,6 +135,7 @@ match = { method = ["POST"] }
 upload = "raw"
 precheck = true
 hash = ["sha256"]
+request_encoding = "decode"
 max_body_size = "100MB"
 
 [tool.uv]

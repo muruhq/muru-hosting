@@ -27,6 +27,7 @@ Muru closes it. The pinned Muru release is 0.1.0a43.
 | [muruhq/muru#1151](https://github.com/muruhq/muru/issues/1151), [muruhq/muru#1154](https://github.com/muruhq/muru/issues/1154) | an application's own request settings for some of its paths, `[[tool.muru.requests]]`, an upload received by the edge among them, under `muructl run`, `muructl serve` and the daemon (in 0.1.0a41) | the API's upload of a source archive (section 2.6.1) |
 | [muruhq/muru#1153](https://github.com/muruhq/muru/issues/1153) | the operator's limits as caps a release's own settings cannot pass, and the plan of a deploy listing what they lower (in 0.1.0a41) | a site's caps on a request (sections 3.2 and 8.3.1) |
 | [muruhq/muru#1157](https://github.com/muruhq/muru/issues/1157) | `keep_releases`: the daemon removes an application's older releases itself as a release takes the traffic (in 0.1.0a42) | a site's old releases (section 8.6) |
+| [muruhq/muru#153](https://github.com/muruhq/muru/issues/153) | a request body sent with a `Content-Encoding` decoded by the edge, `request_encoding = "decode"`, an upload stored and hashed as decoded (in 0.1.0a43) | a source archive compressed on its way to the hub (sections 2.6.1 and 16.5) |
 | [muruhq/muru#146](https://github.com/muruhq/muru/issues/146) | the admin API over TCP with tokens and roles | stage 1: replaces the helper's proxy |
 | [muruhq/muru#148](https://github.com/muruhq/muru/issues/148) | the controller split from where the processes run | stage 1: the supervisor in the site's container |
 | [muruhq/muru#187](https://github.com/muruhq/muru/issues/187) | an admin API client and access model for applications | the shared access model, and a published client in place of this repository's stubs |
@@ -50,7 +51,7 @@ the code works around also has an issue in this repository with the
 `workaround` label, which says where the workaround is and what to change
 once Muru closes the gap.
 
-Items 1, 2, 3, 7 to 11, 14 to 18, 21 and 22 are closed, and say what
+Items 1, 2, 3, 7 to 11 and 14 to 23 are closed, and say what
 replaced them;
 their numbers are kept, since issues here name them.
 
@@ -175,13 +176,13 @@ their numbers are kept, since issues here name them.
     [muruhq/muru#1157](https://github.com/muruhq/muru/issues/1157)).
 
 23. **The edge stores an upload sent with `Content-Encoding` as it
-    arrived,** compressed, with the digests of the compressed bytes and
-    the body limit on the compressed size. The tool would compress a
-    source archive on its way to the hub, whose digest is the tar
-    file's, and the hub waits for the edge to decode an upload before it
-    stores and hashes it rather than decompress it itself
-    ([muruhq/muru#153](https://github.com/muruhq/muru/issues/153);
-    #68 here).
+    arrived.** Closed in 0.1.0a43: the hub's upload rule sets
+    `request_encoding = "decode"`, so the edge decodes a `gzip`, `zstd`
+    or `br` body within the body limit, as sent and as decoded, and
+    stores and hashes the decoded file. The tool gzips a source archive
+    on its way to the hub, and the digest stays the tar file's
+    (sections 2.6.1 and 16.5,
+    [muruhq/muru#153](https://github.com/muruhq/muru/issues/153)).
 
 24. **Nothing in the admin API writes a secret's value.** The admin API
     binds a variable to a store and key, but only `muructl secret set`,

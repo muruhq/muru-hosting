@@ -413,7 +413,8 @@ def deploys(request: HttpRequest, token: Token, owner: str, name: str) -> HttpRe
     The archive is a tar file, gzipped or not, sent as the request's body with its
     SHA-256 and what it says of itself in the query. Muru's edge receives
     the body, having asked this view first with the request's headers
-    alone, and the view keeps the file it stored. The answer comes once
+    alone, and the view keeps the file it stored, which for a body sent
+    with a `Content-Encoding` is the decoded one. The answer comes once
     the archive is kept and the deploy is queued, and says where to follow
     it.
     """
@@ -429,7 +430,8 @@ def deploys(request: HttpRequest, token: Token, owner: str, name: str) -> HttpRe
         return JsonResponse({"deploys": [deploy_json(deploy, request) for deploy in listed]})
 
     # An archive that says it is too large is refused before any of it is
-    # read.
+    # read. One sent compressed says its compressed length, so the file the
+    # edge decoded is held to the limit once it is kept.
 
     length = request.headers.get("Content-Length", "")
 

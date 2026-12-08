@@ -3,13 +3,16 @@
 Under Muru the edge receives a source archive sent to the API: it asks the
 view first with the headers alone, stores the body with its SHA-256 and
 then hands the view the request with an empty body and the stored file in
-`muru.uploads` (the `[[tool.muru.requests]]` rule in `pyproject.toml`).
+`muru.uploads` (the `[[tool.muru.requests]]` rule in `pyproject.toml`). A
+body sent with `Content-Encoding: gzip` is stored decoded, and one with a
+coding this stand-in does not decode is answered 415.
 The test client and Django's live server have no edge, so this middleware,
 outermost in the test settings, does the same for a request that arrives
 without one. A test that sets `muru.upload_precheck` or `muru.uploads` itself is
 passed through unchanged.
 """
 
+import gzip
 import hashlib
 import io
 import os
@@ -46,13 +49,25 @@ class Edge:
         # The headers alone first: anything but a 2xx is the caller's answer,
         # and the body is never read.
 
+        encoding = str(environ.get("HTTP_CONTENT_ENCODING", "")).strip().lower()
+
+        if encoding not in {"", "identity", "gzip"}:
+            return HttpResponse(status=415)
+
         body = request.body
         asked = self.get_response(WSGIRequest(self._without_body(environ, precheck=True)))
 
         if not 200 <= asked.status_code < 300:
             return asked
 
-        # The body stored as one file, and the request again with it.
+        # The body stored as one file, decoded where it came encoded, and
+        # the request again with it.
+
+        if encoding == "gzip":
+            try:
+                body = gzip.decompress(body)
+            except OSError, EOFError:
+                return HttpResponse(status=400)
 
         with tempfile.TemporaryFile() as spool:
             spool.write(body)
@@ -80,6 +95,7 @@ class Edge:
 
         copied = dict(environ)
         copied["wsgi.input"] = io.BytesIO(b"")
+        copied.pop("HTTP_CONTENT_ENCODING", None)
 
         if precheck:
             copied["muru.upload_precheck"] = True

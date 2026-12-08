@@ -234,7 +234,13 @@ deploy token may call:
   refusal is the caller's answer and the body is never read, and an
   answer of 200 lets the edge read it. A body with a `Content-Length`
   beyond `HUB_MAX_ARCHIVE_BYTES` (100MB by default) is answered 413 then
-  too. The edge stores the body as one file with its SHA-256 and sends
+  too. A body may be sent compressed, with a `Content-Encoding` of
+  `gzip`, `zstd` or `br`: the rule's `request_encoding = "decode"` has
+  the edge decode it, holding what was sent and what it decodes to
+  within the rule's limit, so the file and its SHA-256 are the decoded
+  archive's and the digest in the query is the tar file's however it
+  travelled. Any other coding is answered 415 by the edge. The edge
+  stores the body as one file with its SHA-256 and sends
   the request again with the file (`muru.uploads.files`), and the view
   admits the caller again and keeps the file in the hub's data
   directory, linked into place where it can be. It is refused, leaving

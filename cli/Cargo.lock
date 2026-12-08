@@ -460,6 +460,7 @@ dependencies = [
  "anyhow",
  "clap",
  "clap_complete",
+ "flate2",
  "keyring",
  "serde",
  "serde_json",

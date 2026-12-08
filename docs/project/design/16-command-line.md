@@ -198,8 +198,10 @@ sequenceDiagram
   `[tool.muru.pack]` table adds and takes away. The archive is a plain
   tar file and reproducible, so its digest names the source, is the one
   `muructl source pack` gives for the same files on any machine, and a
-  repeated upload is recognised. It is uploaded as it is, uncompressed
-  (#68).
+  repeated upload is recognised. It travels gzipped, with
+  `Content-Encoding: gzip`, which the hub's edge decodes before it
+  stores and hashes the file (section 2.6.1), so the digest the hub
+  checks and records is still the tar file's.
 
 - **Where the code came from** goes with it as the release's metadata:
   the commit, the branch, whether the tree had uncommitted changes, and
@@ -315,7 +317,8 @@ runs it. Run that way, its help and its errors name `muructl hosting`.
   `muructl` before 0.1.0a41 needs (muruhq/muru#1156).
 
 - **A deploy's source** is the tar file `muructl source pack` writes,
-  sent from its file as it is. Where it came from is what that command
+  gzipped into a file beside it and sent from that file with
+  `Content-Encoding: gzip`. Where it came from is what that command
   says of the git checkout: the commit, the ref, sent as the branch's
   name where it is a branch, and whether the checkout has uncommitted
   changes, anywhere in it.
@@ -333,6 +336,5 @@ runs it. Run that way, its help and its errors name `muructl hosting`.
   site's, which the hub does not give (#62).
 
 Not built: `preview`, `env` and `secret` (#62), the tail of a failed
-release's log after a deploy fails, release builds for download,
-compressing an upload (#68), and completing a site's releases and
-declared commands from the hub.
+release's log after a deploy fails, release builds for download, and
+completing a site's releases and declared commands from the hub.
