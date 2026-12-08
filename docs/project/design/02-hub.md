@@ -313,6 +313,6 @@ deploy token may call:
 - **The description** is written from a table kept beside the views,
   and a test fails when a route and the table differ.
 
-Not built: a site's settings as a deploy would use them and the site's
-own environment and secrets (#62), the exchange of a CI workflow's token
+Not built: the limits that apply to a site among its settings, which
+the admin API does not give (#86), the exchange of a CI workflow's token
 (#13).

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import time
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any, cast
 
@@ -23,6 +24,7 @@ from hub.hosting import archives, audit
 from hub.hosting.helper import HelperClient, HelperError, site_document
 from hub.hosting.models import Deploy, Site
 from hub.refusals import ActionRefused
+from hub.tracing import observed
 
 # How long a release gets to build its environment and start.
 
@@ -42,6 +44,26 @@ COMMAND_POLL = 1.0
 
 TURN_POLL = 2.0
 ABANDONED_AFTER = timedelta(seconds=COMMAND_TIMEOUT + 300)
+
+# A call the helper could not be reached for is made again after each of
+# these waits, in seconds, where making it twice does no harm, and fails
+# the deploy after the last (specification section 8.3.1).
+
+RETRY_WAITS = (2.0, 5.0, 15.0)
+
+# How long an archive that no deploy names is left in the hub's data
+# directory, in seconds: it may be an upload whose deploy is not recorded
+# yet (specification section 8.6).
+
+ARCHIVE_GRACE = 300.0
+
+# Where the site's daemon is told each source came from. It is the same for
+# every deploy, since the daemon warns of a deploy whose source came from
+# somewhere other than the serving release's did, which would be every
+# deploy were each one named. A release's metadata says which deploy made
+# it.
+
+PACKED_FROM = "the hub"
 
 # How a deploy that worked ends, by how its traffic moves.
 
@@ -169,6 +191,75 @@ def _run_deploy(deploy_id: int) -> None:
         finally:
             audit.add_calls(deploy, calls)
 
+        # The deploy has ended, so its archive has gone to the site or never
+        # will. It is removed with every other the hub has no more use for.
+
+        with wrapture.block("deploy:tidy"):
+            remove_sent_archives(deploy)
+
+
+@observed(label="archives.remove_sent")
+def remove_sent_archives(ended: Deploy | None = None) -> list[str]:
+    """Remove the archives the hub holds that no deploy has still to send, and name them.
+
+    An archive is needed from its upload until the site's daemon has stored
+    it, which the deploy records, and by nothing after: the daemon keeps
+    the source for as long as a release made from it, and deploys it again
+    from there (specification section 8.6). So an archive stays while a
+    deploy of any site that has not ended has still to send it, archives
+    being named by digest and shared, and goes otherwise. A deploy whose
+    job died sends nothing and keeps none.
+
+    `ended` is a deploy whose job has just ended, whose own archive goes at
+    once. Any other is left for a few minutes after it was kept, since its
+    deploy may not be recorded yet.
+    """
+
+    dead = Deploy.objects.filter(
+        state__in=Deploy.UNDER_WAY, touched_at__lt=timezone.now() - ABANDONED_AFTER
+    )
+    waiting = (
+        Deploy.objects.filter(stored_source="", finished_at__isnull=True)
+        .exclude(pk__in=dead)
+        .values_list("archive", flat=True)
+    )
+    own = (ended.archive, ended.created_at.timestamp()) if ended is not None else None
+
+    return archives.remove_unneeded(
+        settings.DATA_DIR / "archives", set(waiting), time.time() - ARCHIVE_GRACE, own
+    )
+
+
+def _pause(seconds: float) -> None:
+    """Wait before a call is made again."""
+
+    time.sleep(seconds)
+
+
+def _again[Answer](call: Callable[[], Answer]) -> Answer:
+    """Make a call of the helper, and make it again while the helper cannot be reached.
+
+    It is for the calls that do no harm made twice: those that only read,
+    `StoreSource`, which answers with the source the daemon already holds,
+    `PlanDeploy`, which changes nothing, and `Deploy` behind the check
+    that its release is not there yet. A call that moves traffic or runs a
+    command is never made through it, since Muru has no way to tell a call
+    made again from a new one (specification section 11.2). A call the
+    daemon answered with a refusal, or that ran out of time, is not made
+    again.
+    """
+
+    for wait in RETRY_WAITS:
+        try:
+            return call()
+        except HelperError as error:
+            if not error.unavailable:
+                raise
+
+        _pause(wait)
+
+    return call()
+
 
 def _passed_by(passed: Deploy, deploy: Deploy) -> str:
     """Say why an older deploy, queued or waiting for approval, gives way to a newer one."""
@@ -255,7 +346,7 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
     """Take a deploy through its steps, skipping those an earlier run finished."""
 
     with wrapture.block("deploy:health"):
-        helper.status()
+        _again(helper.status)
 
     # A site being created is given its application's settings before its
     # first release: the data directory on the site's own directory, where
@@ -279,31 +370,32 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
     if not deploy.stored_source:
         with wrapture.block("deploy:store"):
             _set(deploy, state=Deploy.State.UPLOADING)
-            limit = helper.stored_sources().max_size
+            limit = _again(helper.stored_sources).max_size
 
             try:
                 source = archives.source_of(settings.DATA_DIR / "archives" / deploy.archive, limit)
             except ActionRefused as refused:
                 raise DeployFailed(str(refused)) from refused
 
-            stored = helper.store_source(
-                source.digest,
-                source.size,
-                source.chunks(),
-                packed_from=f"the hub's deploy {deploy.pk}",
+            stored = _again(
+                lambda: helper.store_source(
+                    source.digest, source.size, source.chunks(), packed_from=PACKED_FROM
+                )
             )
             _set(deploy, stored_source=stored.digest)
 
     # The release's id is settled, and recorded, before the release is
     # made, so that a job run again knows which release is its own. So is
-    # each limit the project asks for a request that the site's caps lower,
-    # which the deploy reports and does not refuse (specification section
-    # 8.2).
+    # what the daemon says of the release that does not refuse it: each
+    # limit the project asks for a request that the site's caps lower, what
+    # it warns of and what it notes (specification section 8.3.1).
 
     if not deploy.release:
         with wrapture.block("deploy:plan"):
-            plan = helper.plan_deploy(
-                deploy.stored_source, deploy.env, deploy.starts_held, release_metadata(deploy)
+            plan = _again(
+                lambda: helper.plan_deploy(
+                    deploy.stored_source, deploy.env, deploy.starts_held, release_metadata(deploy)
+                )
             )
 
             if plan.refusals:
@@ -313,21 +405,16 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
                 deploy,
                 release=plan.release,
                 lowered=list(plan.lowered),
+                warnings=list(plan.warnings),
+                notes=list(plan.notes),
                 state=Deploy.State.DEPLOYING,
             )
 
     with wrapture.block("deploy:release"):
-        if helper.release(deploy.release) is None:
-            helper.deploy(
-                deploy.stored_source,
-                deploy.env,
-                deploy.release,
-                deploy.starts_held,
-                release_metadata(deploy),
-            )
+        _again(lambda: _make_release(deploy, helper))
 
     with wrapture.block("deploy:wait"):
-        release = helper.wait_release(deploy.release, RELEASE_TIMEOUT)
+        release = _again(lambda: helper.wait_release(deploy.release, RELEASE_TIMEOUT))
 
     if release.state != "ready":
         raise DeployFailed(release.message or f"The release is {release.state}.")
@@ -368,6 +455,27 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
             _move_traffic(deploy, helper)
 
 
+def _make_release(deploy: Deploy, helper: HelperClient) -> None:
+    """Make a deploy's release, unless the site has it already.
+
+    The release's id was recorded before this, so a job run again, and a
+    call made again after the helper could not be reached, finds the
+    release an earlier call made and makes no second. The check comes
+    first every time.
+    """
+
+    if helper.release(deploy.release) is not None:
+        return
+
+    helper.deploy(
+        deploy.stored_source,
+        deploy.env,
+        deploy.release,
+        deploy.starts_held,
+        release_metadata(deploy),
+    )
+
+
 def _run_before_traffic(deploy: Deploy, helper: HelperClient, name: str) -> None:
     """Run one declared command with a deploy's held release, and wait for it to end.
 
@@ -391,12 +499,13 @@ def _run_before_traffic(deploy: Deploy, helper: HelperClient, name: str) -> None
         known = {"name": name, "run": started}
         _set(deploy, command_runs=[*deploy.command_runs, known])
 
+    run: int = known["run"]
     deadline = time.monotonic() + COMMAND_TIMEOUT
-    record = helper.command_run(known["run"])
+    record = _again(lambda: helper.command_run(run))
 
     while record is not None and record.under_way and time.monotonic() < deadline:
         time.sleep(COMMAND_POLL)
-        record = helper.command_run(known["run"])
+        record = _again(lambda: helper.command_run(run))
 
     if record is None:
         raise DeployFailed(f"The site lost run {known['run']} of {name}; traffic has not moved.")
@@ -451,7 +560,7 @@ def _move_traffic(deploy: Deploy, helper: HelperClient) -> None:
 
     # A job run again finds the canary it started and leaves it be.
 
-    rollout = helper.rollout()
+    rollout = _again(helper.rollout)
 
     if rollout is not None and rollout.candidate == deploy.release:
         return

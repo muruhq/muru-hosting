@@ -565,11 +565,14 @@ def _queue_deploy(
     before_traffic: list[str] | None = None,
     canary: Canary | None = None,
     policy: bool = True,
+    stored_source: str = "",
 ) -> Deploy:
     """Record a deploy of an archive the hub holds, and queue the job that carries it out.
 
     What the deploy asks for is first made as strict as the site's deploy
-    policy, where `policy` says it applies.
+    policy, where `policy` says it applies. `stored_source` is the digest
+    of a source the site's daemon already holds, for a deploy of it again:
+    the job then sends nothing, and the hub need not hold the archive.
     """
 
     needs_approval, changed = False, ""
@@ -585,6 +588,7 @@ def _queue_deploy(
         ref=ref,
         dirty=dirty,
         description=description,
+        stored_source=stored_source,
         env=env or {},
         hold=hold,
         before_traffic=before_traffic or [],
@@ -744,6 +748,10 @@ def forget_site(site: Site) -> None:
 
     slug = site.slug
     site.delete()
+
+    # The archives its deploys had still to send are no longer needed.
+
+    tasks.remove_sent_archives()
 
     audit.record(actor=None, rule=Rule.MACHINE, action="forget", subject=slug)
 
@@ -1627,14 +1635,21 @@ def redeploy(site: Site, actor: User | None = None) -> Deploy:
     It is how a change to the site's own settings reaches its workers: a
     release reads its variables and secrets when it starts, so a new one is
     made from the same source, with the usual drain and the release before
-    it to roll back to (specification section 8.7). The site's deploy
-    policy applies to it as to any deploy.
+    it to roll back to (specification section 8.7). The source is the one
+    the site's daemon holds for the serving release, so nothing is sent.
+    The site's deploy policy applies to it as to any deploy.
     """
 
     rule = _admit(site, actor, OPERATES)
     _no_deploy_under_way(site)
-    serving = _ask(site, actor, lambda helper: helper.app())
-    release = serving.current_release if serving is not None else ""
+
+    def call(helper: HelperClient) -> tuple[str, set[str]]:
+        app = helper.app()
+        held = {source.digest for source in helper.stored_sources().sources}
+
+        return (app.current_release if app is not None else "", held)
+
+    release, held = _ask(site, actor, call)
     before = site.deploys.filter(release=release).order_by("-pk").first() if release else None
 
     if before is None:
@@ -1642,9 +1657,13 @@ def redeploy(site: Site, actor: User | None = None) -> Deploy:
             "No release the hub deployed is serving, so there is none to deploy again."
         )
 
-    if not archives.path_of(_archive_store(), before.sha256).is_file():
+    # The site's daemon keeps a source for as long as a release made from
+    # it, so the serving release's is there to deploy again, and the hub
+    # sends nothing.
+
+    if before.stored_source not in held:
         raise ActionRefused(
-            f"The hub no longer holds the source of release {release}. Deploy the project again."
+            f"The site no longer holds the source of release {release}. Deploy the project again."
         )
 
     deploy = _queue_deploy(
@@ -1655,6 +1674,7 @@ def redeploy(site: Site, actor: User | None = None) -> Deploy:
         dirty=before.dirty,
         description=f"Release {release} again",
         env=before.env,
+        stored_source=before.stored_source,
     )
     queued = f"Queued. {deploy.policy}" if deploy.policy else "Queued."
     _record(site, actor, rule, "deploy", f"Release {release} again", queued, deploy=deploy)

@@ -164,7 +164,10 @@ def test_a_deploy_made_with_the_tool_serves_and_its_streams_are_followed(
         '[project]\nname = "shop"\nversion = "1"\nrequires-python = ">=3.12"\n\n'
         '[tool.muru]\nentrypoint = "shop:application"\n'
         'timeouts = { request_deadline = "1h" }\n\n'
-        '[[tool.muru.static]]\npath = "/static/"\ndir = "static"\n'
+        '[[tool.muru.static]]\npath = "/static/"\ndir = "static"\n\n'
+        '[[tool.muru.requests]]\nmatch = { client_class = ["partners"] }\n'
+        'timeouts = { request_deadline = "10s" }\n\n'
+        '[tool.muru.env]\nREVISION = { template = "${app:revision}" }\n'
     )
 
     ran = tool.run("-C", str(project), "deploy", "--json", "-m", "The whole chain")
@@ -184,6 +187,19 @@ def test_a_deploy_made_with_the_tool_serves_and_its_streams_are_followed(
     assert "request_deadline" in lowered
     assert "lowered to the cap of 300s" in lowered
     assert f"warning: {lowered}" in ran.err
+
+    # It names a client class nothing defines, which the site's daemon warns
+    # of alone, the source being said to come from where the serving
+    # release's did. It names the revision and comes from no commit, which
+    # the daemon notes.
+
+    [warning] = deploy["warnings"]
+    [note] = deploy["notes"]
+
+    assert "client class partners" in warning
+    assert "the revision is unknown" in note
+    assert f"warning: {warning}" in ran.err
+    assert f"note: {note}" in ran.err
 
     # The site serves what was packed on this side.
 

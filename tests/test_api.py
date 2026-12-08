@@ -189,10 +189,14 @@ def test_an_uploaded_archive_is_kept_deployed_and_recorded(
     assert answer["url"] == f"http://testserver/api/v1/sites/alice/blog/deploys/{deploy.pk}"
     assert answer["stream"] == answer["url"] + "/stream"
     assert (answer["state"], answer["finished"]) == ("queued", False)
-    assert (settings.DATA_DIR / "archives" / f"{SHA256}.source").read_bytes() == ARCHIVE
 
     assert (deploy.state, deploy.release, deploy.hold) == (Deploy.State.HELD, "r2", True)
     assert deploy.stored_source == "sha256:" + "0" * 64
+
+    # The hub kept the archive until its job had sent it to the site.
+
+    assert deploy.archive == f"{SHA256}.source"
+    assert not (settings.DATA_DIR / "archives" / deploy.archive).exists()
 
     # The archive came gzipped, and the daemon takes the tar file inside it.
 

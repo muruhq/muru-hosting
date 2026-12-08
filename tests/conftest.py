@@ -79,8 +79,11 @@ def helper() -> Iterator[HelperClient]:
     double = wrapture.mock(HelperClient)
     double.status.returns(admin_pb2.Status(version="0.1.0-test"))
     double.apply_config.returns(admin_pb2.ConfigReport(applied=True))
-    double.stored_sources.returns(admin_pb2.ListStoredSourcesResponse(max_size=1024 * 1024 * 1024))
-    double.store_source.returns(admin_pb2.StoredSource(digest="sha256:" + "0" * 64))
+    stored = admin_pb2.StoredSource(digest="sha256:" + "0" * 64)
+    double.stored_sources.returns(
+        admin_pb2.ListStoredSourcesResponse(max_size=1024 * 1024 * 1024, sources=[stored])
+    )
+    double.store_source.returns(stored)
     double.plan_deploy.returns(admin_pb2.DeployPlan(release="r1"))
     double.release.returns(None)
     double.wait_release.returns(admin_pb2.Release(id="r1", state="ready", serving=True))
@@ -98,9 +101,15 @@ def helper() -> Iterator[HelperClient]:
     def make(address: str, token: str) -> HelperClient:
         return double  # type: ignore[no-any-return]
 
+    # A call made again after a helper that cannot be reached is not waited for.
+
+    def pause(seconds: float) -> None:
+        return None
+
     with (
         wrapture.binding(tasks, attr="HelperClient").overrides(make),
         wrapture.binding(services, attr="HelperClient").overrides(make),
+        wrapture.binding(tasks, attr="_pause").overrides(pause),
     ):
         yield double
 

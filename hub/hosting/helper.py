@@ -111,6 +111,16 @@ class HelperError(Exception):
 
         return self.code in {grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED}
 
+    @property
+    def unavailable(self) -> bool:
+        """Say whether the helper could not be reached, or the connection to it was lost.
+
+        It is narrower than `unreachable`: a call that ran out of time was
+        heard, and may yet be carried out.
+        """
+
+        return self.code == grpc.StatusCode.UNAVAILABLE
+
 
 class HelperClient:
     """Calls to one site's helper, each carrying the site's token."""

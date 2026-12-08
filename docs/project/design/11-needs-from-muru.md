@@ -193,6 +193,14 @@ their numbers are kept, since issues here name them.
     [muruhq/muru#1228](https://github.com/muruhq/muru/issues/1228),
     [muruhq/muru#1185](https://github.com/muruhq/muru/issues/1185)).
 
+25. **The admin API does not give the daemon's `[limits]`.** A site's
+    settings through the hub's API leave out the caps that apply, and
+    `deploy --dry-run` cannot say which of a project's limits they
+    would lower, since a plan names a cap only when a stored source
+    exceeds it (sections 2.6.1 and 16.5,
+    [muruhq/muru#1255](https://github.com/muruhq/muru/issues/1255);
+    #86 here).
+
 ## 11.3 Needed for stage 1
 
 Beyond muruhq/muru#146 and muruhq/muru#148, stage 1 (section 12) needs of

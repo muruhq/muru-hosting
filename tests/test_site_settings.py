@@ -229,6 +229,7 @@ def test_the_serving_releases_source_is_deployed_again(
     settled: Site,
     helper: HelperClient,
     member: User,
+    tape: Tape,
     django_capture_on_commit_callbacks: object,
 ) -> None:
     hello = settled.deploys.get()
@@ -246,12 +247,22 @@ def test_the_serving_releases_source_is_deployed_again(
         "Release r1 again",
     )
     assert (again.state, again.release) == (Deploy.State.SERVING, "r2")
+
+    # The source is the one the site's daemon holds for the serving release:
+    # the hub's own copy went once it was sent, and nothing is sent again.
+
+    assert not archives.path_of(Path(settings.DATA_DIR) / "archives", hello.sha256).exists()
+    assert again.stored_source == hello.stored_source
+    tape.where(label="HelperClient.store_source").assert_never()
+    tape.where(label="HelperClient.plan_deploy").with_args(
+        stored_source=hello.stored_source
+    ).assert_once()
     assert AuditEntry.objects.filter(action="deploy", deploy=again).get().detail == (
         "Release r1 again"
     )
 
-    # A release the hub did not deploy, or whose source it no longer holds,
-    # is not deployed again.
+    # A release the hub did not deploy, or whose source the site no longer
+    # holds, is not deployed again.
 
     helper.app.returns(admin_pb2.App(name="site", current_release="r9"))  # type: ignore[attr-defined]
 
@@ -259,7 +270,7 @@ def test_the_serving_releases_source_is_deployed_again(
         services.redeploy(settled, member)
 
     helper.app.returns(admin_pb2.App(name="site", current_release="r2"))  # type: ignore[attr-defined]
-    archives.path_of(Path(settings.DATA_DIR) / "archives", hello.sha256).unlink()
+    helper.stored_sources.returns(admin_pb2.ListStoredSourcesResponse())  # type: ignore[attr-defined]
 
     with pytest.raises(services.ActionRefused, match="no longer holds the source of release r2"):
         services.redeploy(settled, member)

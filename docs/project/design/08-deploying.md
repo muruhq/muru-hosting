@@ -20,7 +20,8 @@ webhooks.
 
 - **The hub keeps the archive** in its data directory until the deploy
   job has sent it to the site, and checks its digest and its size
-  against a limit that is a setting.
+  against a limit that is a setting. It removes the archive once no
+  deploy has still to send it (section 8.6).
 
 - **The site's daemon stores the source.** The deploy job sends the
   archive through the helper's proxy with `StoreSource`, as the plain
@@ -209,7 +210,20 @@ sequenceDiagram
   that has recorded no step for longer
   than any step may take (35 minutes) is one whose job died: it is ended
   as failed and holds the site no longer. Taking a dead job's deploy up
-  again is not built (#25).
+  again is not built (#90).
+
+- **A helper that cannot be reached is asked again,** where the call
+  does no harm made twice: after 2, 5 and 15 seconds, and the deploy
+  fails with what the last attempt said. Those calls are the ones that
+  only read, `StoreSource`, which answers with the source the daemon
+  already holds, `PlanDeploy`, which changes nothing, and `Deploy`,
+  which is made only after the job has asked for the release by the id
+  it recorded and found none, a check that is made again before every
+  attempt. A call that moves traffic, starts a command or stops a
+  release is made once, since Muru cannot tell a call made again from a
+  new one (section 11.2). Only a call that did not reach the helper, or
+  whose connection was lost, is made again: one the daemon refused, or
+  that ran out of time, is not.
 
 - **Traffic is not moved by hand while a deploy is at work.** A
   rollback, a promotion and the start of a canary are refused, naming
@@ -225,6 +239,28 @@ sequenceDiagram
   as `lowered`, the site's page shows it beside the deploy's state, and
   the tool prints each line as a warning (section 16.5). The release is
   served with the lowered values.
+
+- **What else the daemon says of the release is kept with it.** The
+  plan also lists what the daemon warns of (`warnings`), such as a
+  worker group or a requests rule that names a client class nothing
+  defines, and what it notes (`notes`): where each secret the release
+  names is kept, never a value, the client classes the project defines,
+  and that `${app:revision}` is empty where the deploy came from no
+  commit. Neither refuses the deploy. The job records both on the
+  deploy with `lowered`, before the release is made, which gives them
+  as `warnings` and `notes`; the site's page shows them beside the
+  deploy's state and the tool prints each once. The daemon gives the
+  same on the answer of `Deploy` (`deploy_warnings`, `deploy_notes`)
+  and on no later reading of the release, so the plan is where the hub
+  takes them from.
+
+- **Every source is said to come from the hub.** The daemon warns when
+  the serving release's source came from somewhere other than the
+  deploy's does, by what `StoreSource` was told of each (`packed_from`),
+  which is how it tells two projects deployed as one application. The
+  hub gives the same words for every source, so the warning is not made
+  of every deploy; which deploy made a release is in the release's
+  metadata (section 8.3).
 
 - **Each step is recorded on the deploy** before the next is taken: the
   runs started with their ids, and what the job is doing now. A job run
@@ -242,8 +278,7 @@ sequenceDiagram
 - **The calls are on the audit entry** of the action that queued the
   deploy, as its other calls are (section 5.7).
 
-Not built: the single job at a time for a site (#64), pruning by plan
-and the removal of unused sources (#25).
+Not built: taking up a deploy whose job stopped part way (#90).
 
 ## 8.4 Other operations
 
@@ -344,8 +379,25 @@ them is a prune.
   what went. A dry run changes nothing, records nothing and says what
   would go.
 
-- **What is not removed:** the hub's own copy of each uploaded archive
-  (#25) and the rows of the deploys (#73).
+- **The hub's own copy of an archive goes once it has been sent.** The
+  hub needs an archive from its upload until the site's daemon has
+  stored the source, which the deploy records, and for nothing after:
+  the daemon holds the source for as long as a release made from it, and
+  a deploy of the serving release again (section 8.7) is made from
+  there. At the end of each deploy's job the hub removes every archive
+  in its data directory that no deploy has still to send. Archives are
+  named by digest and one may be waited for by deploys of several sites,
+  so it stays while any deploy that has not ended has still to send it,
+  a deploy whose job died (section 8.3.1) not counting. The archive of
+  the deploy that just ended goes at once, unless the same source was
+  uploaded again after that deploy was recorded; any other that nothing
+  waits for goes once it has been in the directory five minutes, since
+  one newer than that may be an upload whose deploy is not recorded
+  yet. Forgetting a site removes the archives only its deploys waited
+  to send. A deploy whose archive is gone before it is sent fails
+  saying so.
+
+- **What is not removed:** the rows of the deploys (#73).
 
 ## 8.7 A site's own variables and secrets
 
@@ -397,7 +449,11 @@ that names the variable or the secret and never a value (ADR 0004).
   /redeploy` and as `muructl hosting redeploy`: a new release of the
   same archive, with the environment the hub gave the first, the usual
   drain, the release before it to roll back to, and the site's deploy
-  policy applied. It needs the archive, which the hub keeps (#25).
+  policy applied. The source is the one the site's daemon holds for the
+  serving release, which the new deploy names by the digest the first
+  recorded, so the hub sends nothing and needs no archive. It is refused
+  where the daemon's list of sources (`ListStoredSources`) has no such
+  digest.
 
 - **A site made before this** has a daemon whose file names no store:
   `just site-restart` writes the file again and restarts the daemon on

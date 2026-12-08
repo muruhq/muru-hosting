@@ -233,6 +233,18 @@ class Deploy(models.Model):
         help_text="Each limit the release asks for a request that the site's caps lower, as the "
         "site's daemon says it when the deploy is planned.",
     )
+    warnings = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="What the site's daemon warns of in the release, such as a client class it "
+        "names that nothing defines, as the daemon says it when the deploy is planned.",
+    )
+    notes = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="What else the site's daemon says of the release when the deploy is planned, "
+        "such as where a secret it names is kept; never a secret's value.",
+    )
     state = models.CharField(max_length=16, choices=State.choices, default=State.QUEUED)
     step = models.CharField(
         max_length=255, blank=True, help_text="What the job is doing now, in a few words."

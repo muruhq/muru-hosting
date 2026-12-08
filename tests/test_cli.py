@@ -11,8 +11,6 @@ deploy is followed by asking. `tests/test_cli_under_muru.py` has the tool
 follow a stream.
 """
 
-import hashlib
-import io
 import json
 import os
 import re
@@ -486,7 +484,12 @@ def test_a_deploy_is_checked_packed_uploaded_and_followed_to_its_end(
 ) -> None:
     lowered = "the release asks for request_deadline 3600s; lowered to the cap of 300s"
     helper.plan_deploy.returns(  # type: ignore[attr-defined]
-        admin_pb2.DeployPlan(release="r2", lowered=[lowered])
+        admin_pb2.DeployPlan(
+            release="r2",
+            lowered=[lowered],
+            warnings=["client class partners is named by a requests rule, but nothing defines it"],
+            notes=["the revision is unknown, so ${app:revision} is empty"],
+        )
     )
     helper.wait_release.returns(  # type: ignore[attr-defined]
         admin_pb2.Release(id="r2", state="ready", serving=True)
@@ -503,6 +506,11 @@ def test_a_deploy_is_checked_packed_uploaded_and_followed_to_its_end(
 
     assert ran.err.count(f"warning: {lowered}") == 1
 
+    # So is what the site's daemon warns of and what it notes.
+
+    assert ran.err.count("warning: client class partners is named") == 1
+    assert ran.err.count("note: the revision is unknown") == 1
+
     deploy = Deploy.objects.latest("pk")
 
     assert (deploy.state, deploy.release, deploy.lowered) == (
@@ -512,13 +520,20 @@ def test_a_deploy_is_checked_packed_uploaded_and_followed_to_its_end(
     )
     assert (deploy.description, deploy.commit, deploy.ref) == ("From the tool's tests", "", "")
 
-    # What the hub kept is the tar file muructl packed, named by its digest.
+    # What the hub took is the tar file muructl packs, named by its digest,
+    # and once it has gone to the site the hub keeps it no longer.
 
-    kept = (settings.DATA_DIR / "archives" / deploy.archive).read_bytes()
+    packed = subprocess.run(
+        ["muructl", "source", "pack", str(project), "--json", "-o", str(project.parent / "tar")],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
 
-    assert hashlib.sha256(kept).hexdigest() == deploy.sha256
+    assert json.loads(packed.stdout)["digest"] == f"sha256:{deploy.sha256}"
+    assert not (settings.DATA_DIR / "archives" / deploy.archive).exists()
 
-    with tarfile.open(fileobj=io.BytesIO(kept), mode="r:") as tar:
+    with tarfile.open(project.parent / "tar", mode="r:") as tar:
         assert sorted(tar.getnames()) == [
             "hello.py",
             "pyproject.toml",

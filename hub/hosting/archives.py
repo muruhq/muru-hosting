@@ -1,9 +1,10 @@
 """Source archives: a directory made into the tar file a site's daemon stores.
 
 The hub keeps each archive in its data directory, named for its digest,
-until the deploy job has sent it to the site (specification section 8.1).
-The daemon takes a plain tar file, so one that came gzipped is sent as the
-tar file inside it.
+until the deploy job has sent it to the site (specification section 8.1),
+and removes it once no deploy has still to send it (section 8.6). The
+daemon takes a plain tar file, so one that came gzipped is sent as the tar
+file inside it.
 """
 
 from __future__ import annotations
@@ -11,9 +12,10 @@ from __future__ import annotations
 import gzip
 import hashlib
 import io
+import os
 import subprocess
 import tarfile
-from collections.abc import Iterator
+from collections.abc import Container, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,6 +28,10 @@ NOT_AN_ARCHIVE = "The source is not a tar archive, gzipped or not."
 # How much of an archive is read at a time, and sent to a site in one message.
 
 CHUNK = 256 * 1024
+
+# How the file of a kept archive is named, after its digest.
+
+SUFFIX = ".source"
 
 # What is never part of a source: version control, environments and caches.
 
@@ -76,7 +82,7 @@ def archive_directory(directory: Path) -> Archive:
 def path_of(store: Path, sha256: str) -> Path:
     """Say where an archive with a digest is kept beneath the hub's store of them."""
 
-    return store / f"{sha256}.source"
+    return store / f"{sha256}{SUFFIX}"
 
 
 def keep(store: Path, archive: Archive) -> Path:
@@ -137,7 +143,52 @@ def keep_upload(store: Path, upload: Upload, sha256: str, limit: int) -> Path:
     path = path_of(store, sha256)
     upload.save(path, overwrite=True)
 
+    # The file may be a link to the one the edge wrote, with that file's
+    # time. It is marked as kept now, which is what says an archive has a
+    # deploy still to be recorded for it.
+
+    os.utime(path)
+
     return path
+
+
+def remove_unneeded(
+    store: Path,
+    needed: Container[str],
+    kept_before: float,
+    ended: tuple[str, float] | None = None,
+) -> list[str]:
+    """Remove the archives in the store that no deploy has still to send, and name them.
+
+    `needed` holds the file names of the archives that deploys wait to
+    send to their sites, which stay. Of the rest, one kept after
+    `kept_before`, a time in seconds since the epoch, stays too: it may be
+    an upload whose deploy is not recorded yet. `ended` is the archive of a
+    deploy that has just ended, with when the deploy was recorded: it goes
+    at once, unless it was kept again after that, as for another deploy of
+    the same source. A file that cannot be removed is left for next time.
+    """
+
+    removed: list[str] = []
+
+    if not store.is_dir():
+        return removed
+
+    for path in sorted(store.glob(f"*{SUFFIX}")):
+        if path.name in needed:
+            continue
+
+        try:
+            kept_at = path.stat().st_mtime
+            own = ended is not None and path.name == ended[0] and kept_at <= ended[1]
+
+            if own or kept_at < kept_before:
+                path.unlink()
+                removed.append(path.name)
+        except OSError:
+            continue
+
+    return removed
 
 
 @dataclass(frozen=True)
@@ -162,15 +213,16 @@ def source_of(path: Path, limit: int) -> Source:
 
     A gzipped archive is read through its gzip, so its digest and length
     are those of the tar file inside. One whose tar file is longer than
-    `limit` bytes, or whose gzip is broken, is refused once that is found.
+    `limit` bytes, or whose gzip is broken, is refused once that is found,
+    and so is one the hub no longer holds.
     """
-
-    with path.open("rb") as file:
-        gzipped = file.read(len(GZIP_MAGIC)) == GZIP_MAGIC
 
     digest, size = hashlib.sha256(), 0
 
     try:
+        with path.open("rb") as file:
+            gzipped = file.read(len(GZIP_MAGIC)) == GZIP_MAGIC
+
         with _opened(path, gzipped) as file:
             while chunk := file.read(CHUNK):
                 size += len(chunk)
@@ -181,6 +233,10 @@ def source_of(path: Path, limit: int) -> Source:
                     )
 
                 digest.update(chunk)
+    except FileNotFoundError as error:
+        raise ActionRefused(
+            "The hub no longer holds the source archive. Deploy the project again."
+        ) from error
     except (OSError, EOFError) as error:
         raise ActionRefused(f"The source archive cannot be read: {error}.") from error
 

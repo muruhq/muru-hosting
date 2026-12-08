@@ -935,24 +935,27 @@ fn show_step(deploy: &Value, seen: &mut (String, String)) {
     *seen = now;
 }
 
-/// Warn, once, of each limit the release asks for a request that the site's caps lower.
+/// Say, once, what the site's daemon said of the release when the deploy was planned.
 ///
-/// The site serves the release with the lowered value, so it is a warning
-/// and not a failure, worded as the site's daemon words it.
-fn show_lowered(deploy: &Value, warned: &mut bool) {
-    let Some(lowered) = deploy["lowered"].as_array() else {
-        return;
-    };
-
-    if *warned || lowered.is_empty() {
+/// Each limit the release asks for a request that the site's caps lower,
+/// and each thing the daemon warns of, is a warning and not a failure: the
+/// site serves the release all the same. What it notes besides is a note.
+/// Each is worded as the daemon words it. The three are recorded together,
+/// with the release's id, so a deploy that has one has them all.
+fn show_planned(deploy: &Value, said: &mut bool) {
+    if *said || deploy["release"].as_str().is_none_or(str::is_empty) {
         return;
     }
 
-    for line in lowered.iter().filter_map(Value::as_str) {
-        eprintln!("warning: {line}");
+    for (key, label) in [("lowered", "warning"), ("warnings", "warning"), ("notes", "note")] {
+        let lines = deploy[key].as_array().map(Vec::as_slice).unwrap_or_default();
+
+        for line in lines.iter().filter_map(Value::as_str) {
+            eprintln!("{label}: {line}");
+        }
     }
 
-    *warned = true;
+    *said = true;
 }
 
 /// Show each step of a deploy as it happens, and return the deploy as it ended.
@@ -961,7 +964,7 @@ fn show_lowered(deploy: &Value, warned: &mut bool) {
 /// stream ends early, the deploy is asked for until it has finished.
 fn follow_deploy(api: &Api, made: &Value) -> Result<Value> {
     let mut seen = (String::new(), String::new());
-    let mut warned = false;
+    let mut said = false;
     let mut latest = made.clone();
 
     let streamed = api.stream(text(made, "stream"), |event, data| {
@@ -970,7 +973,7 @@ fn follow_deploy(api: &Api, made: &Value) -> Result<Value> {
             && deploy.get("state").is_some()
         {
             show_step(&deploy, &mut seen);
-            show_lowered(&deploy, &mut warned);
+            show_planned(&deploy, &mut said);
             latest = deploy;
         }
 
@@ -991,7 +994,7 @@ fn follow_deploy(api: &Api, made: &Value) -> Result<Value> {
         sleep(Duration::from_millis(500));
         latest = api.get(text(made, "url"))?;
         show_step(&latest, &mut seen);
-        show_lowered(&latest, &mut warned);
+        show_planned(&latest, &mut said);
     }
 
     Ok(latest)

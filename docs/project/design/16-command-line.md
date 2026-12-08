@@ -220,7 +220,9 @@ sequenceDiagram
   release's log and the command that shows more, and exits with a status
   that says which kind of failure it was. A limit the project asks for
   that the site's caps lower is printed once as a warning, as the
-  site's daemon words it (section 8.3.1). What the site's policy changed
+  site's daemon words it, and so is each thing the daemon warns of in
+  the release; what it notes besides is printed once as a note (section
+  8.3.1). What the site's policy changed
   of the deploy is printed once it is queued, and a deploy that waits
   for approval ends the tool's part with the command that approves it
   (section 8.2.1). `--no-wait` returns once the deploy is queued.

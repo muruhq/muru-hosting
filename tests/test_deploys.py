@@ -10,7 +10,7 @@ from muruhosting_stubs.muru.admin.v1 import admin_pb2
 from wrapture import Tape
 
 from hub.accounts.models import User
-from hub.hosting import archives, services, tasks
+from hub.hosting import archives, services, tasks, tokens
 from hub.hosting.helper import HelperClient, HelperError
 from hub.hosting.models import Deploy, Site
 from tests.conftest import Unreachable
@@ -135,6 +135,56 @@ def test_a_job_run_again_does_not_make_a_second_release(
     tape.where(label="HelperClient.upload_source").assert_never()
     tape.where(label="HelperClient.deploy").assert_never()
     tape.where(label="HelperClient.wait_release").assert_once()
+
+
+def test_what_the_daemon_warns_of_and_notes_is_kept_shown_and_given(
+    client: Client,
+    site: Site,
+    helper: HelperClient,
+    member: User,
+    tmp_path: Path,
+    tape: Tape,
+    django_capture_on_commit_callbacks: object,
+) -> None:
+    warning = "client class partners is named by the requests rule, but nothing defines it"
+    note = "secret stripe_key (STRIPE_KEY): site:site.stripe_key (the daemon's [secrets.default])"
+    helper.plan_deploy.returns(  # type: ignore[attr-defined]
+        admin_pb2.DeployPlan(release="r2", warnings=[warning], notes=[note])
+    )
+    helper.wait_release.returns(  # type: ignore[attr-defined]
+        admin_pb2.Release(id="r2", state="ready", serving=True)
+    )
+
+    with django_capture_on_commit_callbacks(execute=True):  # type: ignore[operator]
+        deploy = services.deploy_directory(site, tmp_path)
+
+    deploy.refresh_from_db()
+
+    # A warning does not stop the deploy, and is on its record with the note.
+
+    assert (deploy.state, deploy.warnings, deploy.notes) == (
+        Deploy.State.SERVING,
+        [warning],
+        [note],
+    )
+
+    # Every source is said to come from the same place, so the daemon does
+    # not warn of each deploy that its source is not the serving release's.
+
+    tape.where(label="HelperClient.store_source").with_args(packed_from="the hub").assert_once()
+
+    token = tokens.make_personal(member, "laptop", 30)[1]
+    answer = client.get(
+        f"/api/v1/sites/alice/blog/deploys/{deploy.pk}", HTTP_AUTHORIZATION=f"Bearer {token}"
+    ).json()
+
+    assert (answer["warnings"], answer["notes"]) == ([warning], [note])
+
+    client.force_login(member)
+    page = client.get("/sites/alice/blog/").text
+
+    assert f"Warning: {warning}" in page
+    assert "secret stripe_key (STRIPE_KEY)" in page
 
 
 def test_the_site_page_shows_releases_with_where_their_code_came_from(
