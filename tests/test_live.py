@@ -1,11 +1,12 @@
 """The stream of a site's log and events, and the view that hands a request to it."""
 
 import asyncio
-from collections.abc import MutableMapping
+from collections.abc import AsyncIterator, MutableMapping
 from typing import Any
 
+import wrapture
 from django.test import Client
-from muruhosting_stubs.muru.admin.v1 import admin_pb2
+from muruhosting_stubs.muru.admin.v1 import admin_pb2, admin_pb2_grpc
 
 from hub.accounts.models import User
 from hub.hosting import live
@@ -110,3 +111,118 @@ def test_the_stream_follows_a_real_site_until_the_browser_goes_away(
     assert sent[0]["type"] == "http.response.start"
     assert (b"content-type", b"text/event-stream; charset=utf-8") in sent[0]["headers"]
     assert any(b"event: log-reset" in message.get("body", b"") for message in sent)
+
+
+class BusySite:
+    """Stand in for the helper of a site that writes a burst of lines to its log, then nothing."""
+
+    lines = 0
+
+    def __init__(self, channel: object) -> None:
+        self.channel = channel
+
+    async def TailLogs(self, request: object, metadata: object) -> AsyncIterator[admin_pb2.LogLine]:
+        """Write the burst, then stay open as the log of a release that runs does."""
+
+        for number in range(self.lines):
+            yield admin_pb2.LogLine(line=f"line {number}")
+
+        await asyncio.Event().wait()
+
+    async def ListEvents(self, request: object, metadata: object) -> admin_pb2.ListEventsResponse:
+        """Answer that the daemon has recorded no events."""
+
+        return admin_pb2.ListEventsResponse()
+
+    async def WatchEvents(
+        self, request: object, metadata: object
+    ) -> AsyncIterator[admin_pb2.Event]:
+        """Stay open without an event."""
+
+        await asyncio.Event().wait()
+
+        yield admin_pb2.Event()
+
+
+def _sent_by(feed: live.SiteFeed, lines: int) -> list[bytes]:
+    """Run a feed against a site that writes so many lines, and return each piece of body sent."""
+
+    sent: list[bytes] = []
+
+    async def send(message: MutableMapping[str, Any]) -> None:
+        sent.append(message["body"])
+
+    async def follow() -> None:
+        stream = asyncio.create_task(feed.run(send))
+        await asyncio.sleep(live.LOG_BATCH * 3)
+        stream.cancel()
+        await asyncio.gather(stream, return_exceptions=True)
+
+    BusySite.lines = lines
+
+    with wrapture.binding(admin_pb2_grpc, attr="AdminStub").overrides(BusySite):
+        asyncio.run(follow())
+
+    return sent
+
+
+def _events(sent: list[bytes]) -> list[tuple[str, list[str]]]:
+    """Read the Server-Sent Events in what was sent, each as its name and its lines of data."""
+
+    read: list[tuple[str, list[str]]] = []
+
+    for block in b"".join(sent).decode().split("\n\n"):
+        if block.startswith("event: "):
+            name, *data = block.split("\n")
+            read.append((name.removeprefix("event: "), [line[6:] for line in data]))
+
+    return read
+
+
+def test_a_page_is_sent_the_lines_that_came_together_as_one_event() -> None:
+    sent = _sent_by(live.SiteFeed("127.0.0.1:1", "token"), 30)
+
+    assert _events(sent) == [("log-reset", [""]), ("log", [f"line {n}" for n in range(30)])]
+
+
+def test_a_page_is_sent_a_sample_of_a_busy_log_with_how_much_was_left_out() -> None:
+    sent = _sent_by(live.SiteFeed("127.0.0.1:1", "token"), live.LOG_BATCH_LINES + 5000)
+    events = _events(sent)
+    newest = [f"line {n}" for n in range(5000, live.LOG_BATCH_LINES + 5000)]
+
+    assert events == [("log-reset", [""]), ("log-skipped", ["5000"]), ("log", newest)]
+
+    # The whole burst is a few pieces of the response, not one for each line.
+
+    assert len(sent) <= 3
+
+
+def test_a_page_that_is_behind_is_sent_no_more_of_the_log_until_it_catches_up() -> None:
+    async def behind() -> tuple[int, int]:
+        feed = live.SiteFeed("127.0.0.1:1", "token")
+
+        for _ in range(live.BACKLOG):
+            feed._queue.put_nowait(live.sse("changed"))
+
+        feed._hold("a line")
+        await asyncio.sleep(live.LOG_BATCH * 2)
+        waiting = feed._queue.qsize()
+
+        # The browser takes what waited, and the line follows.
+
+        while not feed._queue.empty():
+            feed._queue.get_nowait()
+
+        await asyncio.sleep(live.LOG_BATCH * 2)
+        assert feed._batch is None
+
+        return waiting, feed._queue.qsize()
+
+    assert asyncio.run(behind()) == (live.BACKLOG, 1)
+
+
+def test_a_follower_through_the_api_is_sent_every_line_in_few_pieces() -> None:
+    sent = _sent_by(live.SiteFeed("127.0.0.1:1", "token", events=False, page=False), 500)
+
+    assert _events(sent) == [("log", [f"line {n}"]) for n in range(500)]
+    assert len(sent) <= 500 / live.SEND_TOGETHER + 1

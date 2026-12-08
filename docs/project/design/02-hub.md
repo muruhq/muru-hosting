@@ -26,11 +26,28 @@ serve` from an image built with `muructl build --deployment`.
   `sites/OWNER/NAME/stream/`. The view checks that the person may see the
   site, puts the site's helper address and token in the ASGI scope's
   state and hands the request on; the ASGI application follows
-  `TailLogs` and `WatchEvents` with gRPC's asyncio client and sends each
-  log line and event as it comes, the last hundred lines and thirty
+  `TailLogs` and `WatchEvents` with gRPC's asyncio client and sends the
+  log and each event as it comes, the last hundred lines and thirty
   events first. The log is followed afresh when traffic moves to another
   release. A run of a command has a stream of its own, of
   `TailCommandRun`, which ends when the run does.
+
+- A page is sent the log as a sample it can keep up with, since a site
+  under load writes thousands of lines a second and a page shows a few
+  hundred. The lines that arrive in a quarter of a second go as one
+  `log` event, and of more than two hundred of them only the newest,
+  after a `log-skipped` event that says how many were left out, which
+  the page shows in the log where they would have been. While the
+  browser is behind, the lines are kept back and counted the same way.
+  The page keeps the last five hundred lines and writes them to the
+  panel at most once a frame.
+
+- The stream is open only while the page is shown. A browser allows six
+  or so HTTP/1.1 connections to one host and a stream holds one, so
+  pages left in background tabs would leave none for the hub's other
+  pages. A page closes its stream when it is hidden, and when it is
+  shown again opens it, which sends the log and events afresh, and asks
+  the hub for the rest of the page.
 
 - The rest of a site's page (its state, releases, rollout, deploys,
   commands, runs and activity) is the hub's own rendering, and the page
@@ -39,6 +56,18 @@ serve` from an image built with `muructl build --deployment`.
   deploy's early steps are the hub's and make no event at the site. It
   does not ask while the page is hidden or the person is selecting text
   or has the keyboard in that part.
+
+- The form that deploys to a site, and beneath it the form that sets
+  the site's deploy policy, are on the site's page below its actions
+  and any rollout and above its releases, where someone operating the
+  site looks for them. What refreshes is the two parts either side of
+  them, so what is typed into them stays.
+
+- The Deploys table says how each deploy ended, in words for what
+  happened and not for where its release is now: a deploy that moved
+  traffic to its release "went live", and stays so after a later
+  release takes over. The deploy whose release serves now is marked
+  `serving`, as the release is in the Releases table.
 
 - Where the hub is not served by Muru, as under Django's test client,
   the stream's view answers 501. The page then shows the log and events
@@ -219,7 +248,9 @@ deploy token may call:
 - **The log and event streams** are the site page's feed (section 2.1)
   asked for one half of it: `log` events for the log, going on with the
   next release's when traffic moves, or `event` events whose data is the
-  daemon's message. A run's stream is the one its page follows.
+  daemon's message. A follower of the log is sent every line, one to an
+  event, not the sample a page is sent. A run's stream is the one its
+  page follows.
 
 - **An upload** is a tar archive as the request's body, plain as
   `muructl source pack` writes one or gzipped, with its

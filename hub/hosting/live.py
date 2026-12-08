@@ -5,8 +5,12 @@ request to `site_stream` on the worker's event loop (Muru's handoff), so a
 stream that stays open for as long as the page does holds no WSGI thread.
 The stream is Server-Sent Events:
 
-- `log-reset`, then `log` for each line of the serving release's log, the
-  last hundred first;
+- `log-reset`, then `log` for the lines of the serving release's log, the
+  last hundred first. A page is sent the lines that came in a quarter of a
+  second as one event, a line of data each, and of more than `LOG_BATCH_LINES`
+  of them only the newest, after a `log-skipped` whose data is how many
+  were left out. A follower through the API is sent every line, one to an
+  event;
 
 - `event` for each of the daemon's events, the last thirty first, as JSON;
 
@@ -22,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+from collections import deque
 from collections.abc import Awaitable, Callable, MutableMapping
 from typing import Any
 
@@ -42,6 +47,23 @@ EVENTS = 30
 # proxy in front of it, sees the response is alive.
 
 HEARTBEAT = 15.0
+
+# How long a page's log lines are gathered before they are sent as one
+# event, and the most lines one event carries: what a busy site writes past
+# that is left out and counted, so that a page is sent a sample it can keep
+# up with, not the whole log.
+
+LOG_BATCH = 0.25
+LOG_BATCH_LINES = 200
+
+# How many events may wait to be sent before a page's log lines are kept
+# back, for a browser that is not taking them as fast as they come.
+
+BACKLOG = 20
+
+# The most events sent as one piece of the response's body.
+
+SEND_TOGETHER = 100
 
 # How long to wait before asking again after the log could not be read, as
 # it cannot be before a site's first release.
@@ -105,6 +127,9 @@ class SiteFeed:
         self._write_event = write_event
         self._queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=1000)
         self._log: asyncio.Task[None] | None = None
+        self._held: deque[str] = deque(maxlen=LOG_BATCH_LINES)
+        self._left_out = 0
+        self._batch: asyncio.TimerHandle | None = None
 
     async def run(self, send: Send) -> None:
         """Send the stream until the task is cancelled, which the page going away does."""
@@ -121,12 +146,26 @@ class SiteFeed:
                     except TimeoutError:
                         chunk = b": still here\n\n"
 
-                    await send({"type": "http.response.body", "body": chunk, "more_body": True})
+                    # What else is waiting goes in the same piece of the
+                    # body, so a burst is one write and not one for each
+                    # event.
+
+                    chunks = [chunk]
+
+                    while len(chunks) < SEND_TOGETHER and not self._queue.empty():
+                        chunks.append(self._queue.get_nowait())
+
+                    await send(
+                        {"type": "http.response.body", "body": b"".join(chunks), "more_body": True}
+                    )
             finally:
                 events.cancel()
 
                 if self._log is not None:
                     self._log.cancel()
+
+                if self._batch is not None:
+                    self._batch.cancel()
 
     def _follow_log(self, stub: admin_pb2_grpc.AdminStub) -> None:
         """Start following the serving release's log, in place of any log followed before."""
@@ -143,7 +182,12 @@ class SiteFeed:
         """Send the serving release's log, from its last lines on, for as long as it can be read."""
 
         while True:
+            # What was held of the log followed before is not sent after
+            # the reset.
+
             if self._page:
+                self._held.clear()
+                self._left_out = 0
                 await self._queue.put(sse("log-reset"))
 
             tail = stub.TailLogs(
@@ -162,9 +206,46 @@ class SiteFeed:
 
             with contextlib.suppress(grpc.aio.AioRpcError):
                 async for entry in tail:
-                    await self._queue.put(sse("log", entry.line))
+                    if self._page:
+                        self._hold(entry.line)
+                    else:
+                        await self._queue.put(sse("log", entry.line))
 
             await asyncio.sleep(RETRY)
+
+    def _hold(self, line: str) -> None:
+        """Keep a line of the log for the page's next batch, counting the oldest it displaces."""
+
+        if len(self._held) == LOG_BATCH_LINES:
+            self._left_out += 1
+
+        self._held.append(line)
+
+        if self._batch is None:
+            self._batch = asyncio.get_running_loop().call_later(LOG_BATCH, self._send_held)
+
+    def _send_held(self) -> None:
+        """Send the page the lines held, as one event, after how many were left out before them."""
+
+        self._batch = None
+
+        if not self._held:
+            return
+
+        # A browser that is behind is sent nothing more for now. The lines
+        # stay held, the newest of them, and the count of the rest grows.
+
+        if self._queue.qsize() >= BACKLOG:
+            self._batch = asyncio.get_running_loop().call_later(LOG_BATCH, self._send_held)
+
+            return
+
+        if self._left_out:
+            self._queue.put_nowait(sse("log-skipped", str(self._left_out)))
+
+        self._queue.put_nowait(sse("log", "\n".join(self._held)))
+        self._held.clear()
+        self._left_out = 0
 
     async def _events(self, stub: admin_pb2_grpc.AdminStub) -> None:
         """Send the daemon's latest events, then each new one as it is recorded.

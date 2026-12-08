@@ -366,6 +366,16 @@ that names the variable or the secret and never a value (ADR 0004).
   table. A member reads a variable's value; a viewer reads none of a
   site's settings.
 
+- **Changes to one site's variables are made one at a time.** Since the
+  document states every variable, two changes that each read the same
+  table would lose one of them. The hub therefore holds a lock on the
+  site's row in its database from the read to the apply, the lock a
+  deploy's job takes to find its turn on the site (section 8.3.1), so a
+  second change waits and reads what the first applied. On SQLite,
+  where the hub's transactions are exclusive, the wait is for the
+  database and not for the one site, for as long as the two calls to
+  the daemon take.
+
 - **A secret is one the project names,** as `STRIPE_KEY = { secret =
   "stripe_key" }` in its `[tool.muru.env]` table, or in the `env` of a
   command or a service. A secret the project does not name is delivered

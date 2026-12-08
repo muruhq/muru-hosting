@@ -6,6 +6,7 @@
   "use strict";
 
   var live = document.getElementById("live");
+  var parts = live ? live.querySelectorAll("[data-live]") : [];
   var feed = document.getElementById("feed");
 
   // A form with data-confirm asks before it is sent. The listener is on the
@@ -23,12 +24,13 @@
     return;
   }
 
-  // The part of the page that changes is fetched again: when the stream
+  // The parts of the page that change are fetched again: when the stream
   // says something happened at the site, every two seconds while a deploy
   // is under way, and every ten seconds while there is no stream to say
   // so. A refresh is put off while the page is hidden, or while the person
-  // has the keyboard in that part or has selected text in it, so that
-  // nothing is taken from under them.
+  // has the keyboard in one of those parts or has selected text in it, so
+  // that nothing is taken from under them. The Deploy form sits between
+  // the parts and is left as it is.
 
   var FAST = 2000;
   var SLOW = 10000;
@@ -39,12 +41,17 @@
     return live.querySelector('[data-busy="1"]') !== null;
   }
 
+  function inParts(node) {
+    return Array.prototype.some.call(parts, function (part) {
+      return part.contains(node);
+    });
+  }
+
   function inUse() {
     var selection = window.getSelection();
-    var selecting =
-      selection && !selection.isCollapsed && live.contains(selection.anchorNode);
+    var selecting = selection && !selection.isCollapsed && inParts(selection.anchorNode);
 
-    return selecting || live.contains(document.activeElement);
+    return selecting || inParts(document.activeElement);
   }
 
   function schedule(soon) {
@@ -59,6 +66,24 @@
     }
   }
 
+  // Each part is replaced by the part of the same name in what the hub
+  // sent.
+
+  function replaceParts(html) {
+    var fresh = document.createElement("div");
+
+    fresh.innerHTML = html;
+
+    Array.prototype.forEach.call(parts, function (part) {
+      var name = part.getAttribute("data-live");
+      var now = fresh.querySelector('[data-live="' + name + '"]');
+
+      if (now) {
+        part.innerHTML = now.innerHTML;
+      }
+    });
+  }
+
   function refresh() {
     if (document.hidden || inUse()) {
       schedule(FAST);
@@ -71,7 +96,7 @@
       })
       .then(function (html) {
         if (html !== null && !inUse()) {
-          live.innerHTML = html;
+          replaceParts(html);
         }
       })
       .catch(function () {})
@@ -101,16 +126,34 @@
     return log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
   }
 
-  function addLine(line) {
-    var follow = atEnd();
-    var lines = log.textContent === "" ? [] : log.textContent.split("\n");
+  // The log's lines are kept here and written to the page at most once a
+  // frame, however many arrive, so a busy site's log does not tie the
+  // page up.
 
-    lines.push(line);
-    log.textContent = lines.slice(-LOG_LINES_KEPT).join("\n");
-    logEmpty.hidden = true;
+  var lines = log.textContent === "" ? [] : log.textContent.split("\n");
+  var drawing = false;
+
+  function draw() {
+    var follow = atEnd();
+
+    drawing = false;
+    log.textContent = lines.join("\n");
+
+    if (lines.length) {
+      logEmpty.hidden = true;
+    }
 
     if (follow) {
       log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  function setLines(now) {
+    lines = now.slice(-LOG_LINES_KEPT);
+
+    if (!drawing) {
+      drawing = true;
+      window.requestAnimationFrame(draw);
     }
   }
 
@@ -187,37 +230,87 @@
     return;
   }
 
-  var stream = new EventSource(feed.getAttribute("data-stream"));
+  // The stream is open only while the page is shown. A browser allows a
+  // few connections to one host, and a stream holds one for as long as it
+  // is open, so pages left in background tabs would use them all up.
 
-  stream.addEventListener("open", function () {
-    streaming = true;
-    feedState.textContent = "following";
-    schedule();
+  var stream = null;
+  var refused = false;
+
+  function open() {
+    if (stream || refused || document.hidden) {
+      return;
+    }
+
+    var source = new EventSource(feed.getAttribute("data-stream"));
+
+    stream = source;
+
+    source.addEventListener("open", function () {
+      streaming = true;
+      feedState.textContent = "following";
+      schedule();
+    });
+
+    source.addEventListener("log-reset", function () {
+      setLines([]);
+    });
+
+    // One event carries the lines that came together, a line of data each.
+
+    source.addEventListener("log", function (message) {
+      setLines(lines.concat(message.data.split("\n")));
+    });
+
+    // A busy site's log is sent as a sample, with how many lines were
+    // left out before the ones that follow.
+
+    source.addEventListener("log-skipped", function (message) {
+      var count = Number(message.data);
+
+      setLines(lines.concat("[" + count + (count === 1 ? " line" : " lines") + " left out]"));
+    });
+
+    source.addEventListener("event", function (message) {
+      addEvent(JSON.parse(message.data));
+    });
+
+    source.addEventListener("changed", function () {
+      schedule(300);
+    });
+
+    // The browser opens a stream that drops again by itself. One that was
+    // refused, as where the hub cannot stream, is closed for good, and the
+    // page goes back to asking.
+
+    source.addEventListener("error", function () {
+      streaming = false;
+      refused = source.readyState === EventSource.CLOSED;
+      feedState.textContent = refused ? "" : "connecting again";
+      schedule();
+    });
+  }
+
+  function close() {
+    if (stream) {
+      stream.close();
+      stream = null;
+      streaming = false;
+      feedState.textContent = "";
+    }
+  }
+
+  // A page shown again opens the stream, which sends the log and the
+  // events from the start, and asks the hub for the rest at once.
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      close();
+    } else {
+      open();
+      schedule(0);
+    }
   });
 
-  stream.addEventListener("log-reset", function () {
-    log.textContent = "";
-  });
-
-  stream.addEventListener("log", function (message) {
-    addLine(message.data);
-  });
-
-  stream.addEventListener("event", function (message) {
-    addEvent(JSON.parse(message.data));
-  });
-
-  stream.addEventListener("changed", function () {
-    schedule(300);
-  });
-
-  // The browser opens a stream that drops again by itself. One that was
-  // refused, as where the hub cannot stream, is closed for good, and the
-  // page goes back to asking.
-
-  stream.addEventListener("error", function () {
-    streaming = false;
-    feedState.textContent = stream.readyState === EventSource.CLOSED ? "" : "connecting again";
-    schedule();
-  });
+  open();
 })();

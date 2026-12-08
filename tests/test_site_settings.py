@@ -1,9 +1,14 @@
 """A site's own environment variables and secrets, with a stand-in for the site's helper."""
 
+import threading
+import time
 from pathlib import Path
+from typing import Self
 
 import pytest
+import wrapture
 from django.conf import settings
+from django.db import connection
 from django.test import Client
 from muruhosting_helper import allowlist
 from muruhosting_stubs.muru.admin.v1 import admin_pb2
@@ -434,3 +439,82 @@ def test_the_helper_takes_a_secret_by_its_name_alone() -> None:
     assert allowlist.refusal("ListSecrets", sent(admin_pb2.ListSecretsRequest(store="site")))
     assert allowlist.refusal("SetSecret", b"")
     assert allowlist.refusal("SetAppSettings", b"") is not None
+
+
+class KeepingDaemon:
+    """Stand in for the helper of a site whose daemon keeps the variables it is given.
+
+    Reading the application takes `pause` seconds, in which a second change
+    that did not wait would read the same variables.
+    """
+
+    def __init__(self, pause: float = 0.0) -> None:
+        self.env: dict[str, str] = {}
+        self.pause = pause
+        self.in_transaction: list[bool] = []
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def app(self) -> admin_pb2.App:
+        """Answer with the variables kept, after the pause."""
+
+        self.in_transaction.append(connection.in_atomic_block)
+        entries = [admin_pb2.EnvEntry(name=name, value=value) for name, value in self.env.items()]
+        time.sleep(self.pause)
+
+        return admin_pb2.App(name="site", settings=admin_pb2.AppSettings(env=entries))
+
+    def set_env(self, site_dir: str, env: dict[str, str]) -> admin_pb2.ConfigReport:
+        """Keep the variables stated, in place of those kept before."""
+
+        self.in_transaction.append(connection.in_atomic_block)
+        self.env = dict(env)
+
+        return admin_pb2.ConfigReport(applied=True)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_change_of_variables_holds_the_site_from_its_read_to_its_apply(
+    site: Site, member: User
+) -> None:
+    daemon = KeepingDaemon()
+
+    with wrapture.binding(services, attr="HelperClient").overrides(lambda address, token: daemon):
+        services.set_env(site, {"A": "1"}, actor=member)
+        services.set_env(site, {"B": "2"}, actor=member)
+
+    assert daemon.env == {"A": "1", "B": "2"}
+    assert daemon.in_transaction == [True, True, True, True]
+    assert not connection.in_atomic_block
+    assert AuditEntry.objects.filter(action="env", succeeded=True).count() == 2
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db(transaction=True)
+def test_two_changes_of_variables_made_at_once_are_both_kept(site: Site, member: User) -> None:
+    daemon = KeepingDaemon(pause=0.5)
+    failed: list[BaseException] = []
+
+    def change(name: str) -> None:
+        try:
+            services.set_env(site, {name: "1"}, actor=member)
+        except BaseException as error:
+            failed.append(error)
+        finally:
+            connection.close()
+
+    with wrapture.binding(services, attr="HelperClient").overrides(lambda address, token: daemon):
+        changes = [threading.Thread(target=change, args=(name,)) for name in ("A", "B")]
+
+        for thread in changes:
+            thread.start()
+
+        for thread in changes:
+            thread.join(30)
+
+    assert not failed
+    assert daemon.env == {"A": "1", "B": "1"}

@@ -296,3 +296,60 @@ def test_the_live_part_of_a_site_someone_may_not_see_is_not_found(
     client.force_login(User.objects.create_user("bob", password="correct horse"))
 
     assert client.get("/sites/alice/blog/live/").status_code == 404
+
+
+def test_the_deploy_form_is_near_the_top_and_outside_the_parts_that_refresh(
+    client: Client, served: Site, member: User
+) -> None:
+    client.force_login(member)
+
+    page = client.get("/sites/alice/blog/").text
+    places = [
+        page.index(marker)
+        for marker in (
+            "Roll back to r1",
+            "<h2>Deploy</h2>",
+            "<h2>Deploy policy</h2>",
+            "<h2>Releases</h2>",
+            "<h2>Log",
+        )
+    ]
+
+    assert places == sorted(places)
+
+    # The form is between the two parts the page replaces, in neither, and
+    # the hub does not send it with them.
+
+    top, rest = page.index('<div data-live="top">'), page.index('<div data-live="rest">')
+    refreshed = client.get("/sites/alice/blog/live/").text
+
+    above = page[top : page.index("<h2>Deploy</h2>")]
+
+    assert top < page.index('id="deploy-path"') < rest
+    assert top < page.index('id="policy-traffic"') < rest
+    assert above.count("<div") == above.count("</div>")
+    assert "<h2>Deploy</h2>" not in refreshed
+    assert "<h2>Deploy policy</h2>" not in refreshed
+    assert ('data-live="top"' in refreshed, 'data-live="rest"' in refreshed) == (True, True)
+
+
+def test_a_deploy_that_switched_traffic_went_live_and_only_the_serving_one_is_marked(
+    client: Client, served: Site, member: User
+) -> None:
+    hello = Deploy.objects.get(site=served)
+    newer = Deploy.objects.create(
+        site=served, archive="x.tar", sha256="1" * 64, release="r2", state=Deploy.State.SERVING
+    )
+
+    assert (hello.release, hello.state) == ("r1", Deploy.State.SERVING)
+    client.force_login(member)
+
+    page = client.get("/sites/alice/blog/").text
+    deploys = page[page.index("<h2>Deploys</h2>") : page.index("<h2>Commands</h2>")]
+
+    assert deploys.count('<span class="state state-serving">Went live</span>') == 2
+    assert deploys.count('<span class="tag">serving</span>') == 1
+    assert '<td>r2 <span class="tag">serving</span></td>' in deploys
+    assert "<td>r1</td>" in deploys
+    assert ">Serving<" not in deploys
+    assert newer.get_state_display() == "Went live"

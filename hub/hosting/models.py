@@ -144,13 +144,18 @@ class Deploy(models.Model):
     """
 
     class State(models.TextChoices):
-        """How far the deploy has got."""
+        """How far the deploy has got, or how it ended.
+
+        A deploy that ended keeps its state whatever becomes of its release
+        afterwards, so the words for an end say what happened ("Went
+        live") and not where the release is now ("Serving").
+        """
 
         QUEUED = "queued", "Queued"
         UPLOADING = "uploading", "Uploading the source"
         DEPLOYING = "deploying", "Starting the release"
         RUNNING = "running", "Running commands before traffic"
-        SERVING = "serving", "Serving"
+        SERVING = "serving", "Went live"
         APPROVAL = "approval", "Waiting for a member's approval"
         HELD = "held", "Started and held"
         CANARY = "canary", "Started as a canary"

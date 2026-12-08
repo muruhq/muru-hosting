@@ -1,3 +1,4 @@
+<div data-live="top">
 <h1>{{ site.slug }} <span class="state state-{{ site.state }}">{{ site.get_state_display }}</span>{% if live.maintenance %} <span class="state state-warning">Maintenance page on</span>{% endif %}</h1>
 
 {% if site.state_message %}<p class="{% if site.state == 'failed' %}error{% else %}muted{% endif %}">{{ site.state_message }}</p>{% endif %}
@@ -79,7 +80,13 @@
   {% endif %}
 </div>
 {% endif %}
+</div>
 
+{% if whole_page and may_operate %}
+{% include "hosting/_site_deploy.html" %}
+{% endif %}
+
+<div data-live="rest">
 <h2>Releases</h2>
 {% if live.error %}
 <p class="error" role="alert">The site's daemon could not be asked for its releases: {{ live.error }}</p>
@@ -136,7 +143,7 @@
     <tr>
       <td>{{ deploy.created_at|date:"j M Y H:i" }} UTC</td>
       <td>{{ deploy.description }}{% if deploy.commit %} at <code>{{ deploy.commit|slice:":12" }}</code>{% endif %}</td>
-      <td>{{ deploy.release }}</td>
+      <td>{{ deploy.release }}{% if deploy.release and deploy.release == live.current_release %} <span class="tag">serving</span>{% endif %}</td>
       <td><span class="state state-{{ deploy.state }}">{{ deploy.get_state_display }}</span>{% if deploy.step %}<br>{{ deploy.step }}{% endif %}{% if deploy.policy %}<br><span class="muted">{{ deploy.policy }}</span>{% endif %}{% if deploy.approved_at %}<br><span class="muted">Approved{% if deploy.approved_by %} by {{ deploy.approved_by.get_username }}{% endif %} {{ deploy.approved_at|date:"j M H:i" }} UTC</span>{% endif %}{% for line in deploy.lowered %}<br><span class="muted">{{ line }}</span>{% endfor %}{% if deploy.message %}<br><span class="{% if deploy.state == 'failed' %}error{% else %}muted{% endif %}">{{ deploy.message }}</span>{% endif %}
         {% if may_operate and deploy.state == "approval" %}
         <div class="actions">
@@ -213,3 +220,4 @@
 {% else %}
 <p class="empty">Nobody has acted on this site through the hub.</p>
 {% endif %}
+</div>

@@ -53,7 +53,8 @@ def _site_context(request: HttpRequest, found: Site, feed: bool = True) -> dict[
     """Gather what a site's page shows: the daemon's view of the site and the hub's own records.
 
     `feed` says whether the log and the events are wanted, which they are
-    for the whole page and not for the part of it that refreshes.
+    for the whole page and not for the parts of it that refresh. The whole
+    page also has the Deploy form, between those parts.
     """
 
     assert isinstance(request.user, User)
@@ -108,6 +109,7 @@ def _site_context(request: HttpRequest, found: Site, feed: bool = True) -> dict[
 
     return {
         "site": found,
+        "whole_page": feed,
         "live": live,
         "rollout": _rollout_context(live.rollout),
         "runs": runs,

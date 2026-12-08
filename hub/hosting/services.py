@@ -673,7 +673,7 @@ def approve_deploy(site: Site, deploy_id: int, actor: User | None = None) -> str
         if deploy.state != Deploy.State.APPROVAL:
             raise ActionRefused(
                 f"Deploy {deploy.pk} is not waiting for approval: "
-                f"it is {deploy.get_state_display().lower()}."
+                f"its state is {deploy.get_state_display().lower()}."
             )
 
         deploy.state, deploy.step, deploy.message = Deploy.State.QUEUED, "", ""
@@ -720,7 +720,7 @@ def decline_deploy(site: Site, deploy_id: int, actor: User | None = None) -> str
     if not declined:
         raise ActionRefused(
             f"Deploy {deploy.pk} is not waiting for approval: "
-            f"it is {deploy.get_state_display().lower()}."
+            f"its state is {deploy.get_state_display().lower()}."
         )
 
     def call(helper: HelperClient) -> str:
@@ -1499,8 +1499,9 @@ def set_env(
 
     They are kept on the site's application in its daemon, stated in the
     document the hub applies for the site, so every release made after the
-    change takes them, beneath what the release is given itself. The audit
-    entry names the variables and never their values.
+    change takes them, beneath what the release is given itself. Changes
+    to one site's variables are made one at a time (specification section
+    8.7). The audit entry names the variables and never their values.
     """
 
     rule = _admit(site, actor, OPERATES)
@@ -1529,16 +1530,21 @@ def set_env(
 
     def call(helper: HelperClient) -> str:
         # The document states every variable, so those the site has are
-        # read first and the change made to them.
+        # read first and the change made to them. The site's row is locked
+        # from the read to the apply, as a deploy's job locks it to take
+        # its turn, so that a second change made at the same moment waits
+        # and reads what this one applied, and neither is lost.
 
-        stated = {**_plain_env(helper.app()), **env}
-        absent = sorted(name for name in unset if name not in stated)
+        with transaction.atomic():
+            Site.objects.select_for_update().get(pk=site.pk)
+            stated = {**_plain_env(helper.app()), **env}
+            absent = sorted(name for name in unset if name not in stated)
 
-        if absent:
-            raise ActionRefused(f"The site has no variable {absent[0]}.")
+            if absent:
+                raise ActionRefused(f"The site has no variable {absent[0]}.")
 
-        kept = {name: value for name, value in stated.items() if name not in unset}
-        report = helper.set_env(site.site_dir, kept)
+            kept = {name: value for name, value in stated.items() if name not in unset}
+            report = helper.set_env(site.site_dir, kept)
 
         if report.errors:
             raise ActionRefused("; ".join(report.errors))
