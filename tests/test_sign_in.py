@@ -114,6 +114,23 @@ def test_a_development_run_serves_the_stylesheet_to_someone_not_signed_in(
     assert response["Content-Type"].startswith("text/css")
 
 
+def test_a_development_run_has_the_browser_check_a_static_file_on_each_use(
+    client: Client, development_run: None
+) -> None:
+    # A page's script is not one the browser kept from before the page changed.
+
+    response = client.get("/static/hub/site.js")
+
+    assert response["Cache-Control"] == "no-cache"
+
+    again = client.get(
+        "/static/hub/site.js", headers={"If-Modified-Since": response["Last-Modified"]}
+    )
+
+    assert again.status_code == 304
+    assert again["Cache-Control"] == "no-cache"
+
+
 @pytest.fixture
 def github_sign_in(settings: Settings) -> Iterator[None]:
     """Set the hub to sign people in with GitHub, which it cannot do."""
