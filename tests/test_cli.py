@@ -636,6 +636,54 @@ def test_a_canary_can_share_the_serving_releases_workers_from_the_tool(
     assert 'the project\'s canary capacity is "half", not own or shared' in refused.err
 
 
+def test_the_sites_deploy_policy_is_set_and_a_deploy_approved_from_the_tool(
+    signed_in: Tool, site: Site, project: Path, helper: HelperClient
+) -> None:
+    helper.plan_deploy.returns(admin_pb2.DeployPlan(release="r2"))  # type: ignore[attr-defined]
+    helper.wait_release.returns(admin_pb2.Release(id="r2", state="ready"))  # type: ignore[attr-defined]
+    helper.promote.returns(admin_pb2.Release(id="r2"))  # type: ignore[attr-defined]
+
+    set_ = signed_in.run("policy", "--traffic", "approval")
+
+    assert set_.status == 0, set_.err
+    assert "traffic:        approval" in set_.out
+    assert "committed only: no" in set_.out
+    assert signed_in.run("policy", "--traffic", "sometimes").status == 2
+
+    # A deploy waits, held, and says how it goes on.
+
+    waits = signed_in.run("-C", str(project), "deploy", "--no-check")
+    deploy = Deploy.objects.latest("pk")
+
+    assert waits.status == 0, waits.err
+    assert "policy: The site's policy moves traffic only once a member approves" in waits.err
+    assert f"`muructl hosting approve {deploy.pk}` gives it traffic" in waits.out
+    assert deploy.state == Deploy.State.APPROVAL
+
+    helper.release.returns(admin_pb2.Release(id="r2", state="ready"))  # type: ignore[attr-defined]
+    approved = signed_in.run("approve", str(deploy.pk))
+
+    assert approved.status == 0, approved.err
+    assert f"Deploy {deploy.pk} is approved" in approved.out
+
+    deploy.refresh_from_db()
+
+    assert deploy.state == Deploy.State.SERVING
+
+    # A site that takes committed code alone refuses a project that is not
+    # in a repository, before anything is sent.
+
+    committed = signed_in.run("policy", "--committed-only", "true", "--json")
+
+    assert committed.json["policy"] == {"traffic": "approval", "committed_only": True}
+
+    refused = signed_in.run("-C", str(project), "deploy", "--no-check")
+
+    assert refused.status != 0
+    assert "takes only deploys of a commit as it stands" in refused.err
+    assert Deploy.objects.latest("pk") == deploy
+
+
 def test_a_site_is_operated_from_the_tool(
     signed_in: Tool, site: Site, member: User, helper: HelperClient
 ) -> None:

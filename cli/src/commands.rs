@@ -718,6 +718,10 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
 
     eprintln!("deploy {} is queued", made["id"]);
 
+    if !text(&made, "policy").is_empty() {
+        eprintln!("policy: {}", text(&made, "policy"));
+    }
+
     if arguments.no_wait {
         context.print_json(&made);
 
@@ -750,6 +754,18 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
             Ok(0)
         }
         "canary" => follow_canary(context, &api, &site_path, text(&made, "release")),
+        "approval" => {
+            if !context.global.json {
+                println!(
+                    "Release {} is started and held, and waits for a member's approval. \
+                     `muructl hosting approve {}` gives it traffic.",
+                    text(&made, "release"),
+                    made["id"]
+                );
+            }
+
+            Ok(0)
+        }
         "superseded" => {
             // Nothing of it ran, so there is no release to look at.
 
@@ -1053,6 +1069,45 @@ pub fn act(context: &Context, path: &str, given: Option<&Value>) -> Result<u8> {
     if !context.print_json(&said) {
         println!("{}", text(&said, "message"));
     }
+
+    Ok(0)
+}
+
+/// Show the site's deploy policy, or set what is given of it and show what it is then.
+pub fn site_policy(context: &Context, traffic: Option<String>, committed_only: Option<bool>) -> Result<u8> {
+    let api = context.api()?;
+    let path = context.site_path("/policy")?;
+
+    let answer = if traffic.is_none() && committed_only.is_none() {
+        api.get(&path)?
+    } else {
+        let mut given = serde_json::Map::new();
+
+        if let Some(traffic) = traffic {
+            given.insert("traffic".into(), json!(traffic));
+        }
+
+        if let Some(committed_only) = committed_only {
+            given.insert("committed_only".into(), json!(committed_only));
+        }
+
+        context.announce();
+        api.post(&path, Some(&Value::Object(given)))?
+    };
+
+    if context.print_json(&answer) {
+        return Ok(0);
+    }
+
+    let policy = &answer["policy"];
+    let committed = if policy["committed_only"].as_bool() == Some(true) {
+        "yes"
+    } else {
+        "no"
+    };
+
+    println!("traffic:        {}", text(policy, "traffic"));
+    println!("committed only: {committed}");
 
     Ok(0)
 }

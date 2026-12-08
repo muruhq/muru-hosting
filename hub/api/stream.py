@@ -46,7 +46,9 @@ def sse(event: str, data: str = "") -> bytes:
 async def _read(deploy: int) -> Deploy | None:
     """Read a deploy's record afresh, with the site its description names."""
 
-    return await Deploy.objects.select_related("site__owner").filter(pk=deploy).afirst()
+    return await (
+        Deploy.objects.select_related("site__owner", "approved_by").filter(pk=deploy).afirst()
+    )
 
 
 async def deploy_stream(scope: Scope, receive: Receive, send: Send) -> None:

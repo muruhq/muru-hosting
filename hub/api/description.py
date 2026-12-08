@@ -76,7 +76,10 @@ CALLS = (
             "size, or shared, the two sharing the serving release's workers",
         },
         body=("application/x-tar", "application/gzip"),
-        answers={202: "The deploy, queued", 413: "The archive is larger than the hub takes"},
+        answers={
+            202: "The deploy, queued, with what the site's deploy policy changed of it",
+            413: "The archive is larger than the hub takes",
+        },
     ),
     Call("GET", f"{SITE}/deploys/{{deploy}}", "How far one deploy has got", deploy_token=True),
     Call(
@@ -85,6 +88,29 @@ CALLS = (
         "The deploy's steps as Server-Sent Events, until it has finished",
         deploy_token=True,
         answers={200: "A stream of deploy and finished events", 501: "This hub cannot stream"},
+    ),
+    Call(
+        "POST",
+        f"{SITE}/deploys/{{deploy}}/approve",
+        "Let a deploy that waits for a member's approval move traffic as it asked",
+    ),
+    Call(
+        "POST",
+        f"{SITE}/deploys/{{deploy}}/decline",
+        "Turn down a deploy that waits for a member's approval, and stop its release",
+    ),
+    Call("GET", f"{SITE}/policy", "The site's deploy policy"),
+    Call(
+        "POST",
+        f"{SITE}/policy",
+        "Set the site's deploy policy",
+        takes={
+            "traffic": "How a deploy may move traffic: asked, as each deploy asks; canary, a "
+            "deploy that asks to switch goes as a canary; approval, a release waits held "
+            "until a member approves its deploy",
+            "committed_only": "true to refuse a deploy that does not come from a commit with "
+            "no uncommitted changes",
+        },
     ),
     Call("GET", f"{SITE}/releases", "The site's releases, newest first, as the daemon gives them"),
     Call(

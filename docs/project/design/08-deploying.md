@@ -63,6 +63,57 @@ A site's policy, set by a member, says what a deploy may do:
 
 - whether deploys are taken from trusted publishers alone.
 
+### 8.2.1 The deploy policy as built
+
+A site's owner or member sets the policy on the site's page, through the
+API (`GET` and `POST /policy`) or with `muructl hosting policy`, and each
+change is an audit entry. It applies to deploys queued after it is set.
+
+- **Traffic** is one of three. `asked` leaves the deploy's own choice
+  alone. `canary` makes a deploy that asks to switch go as a canary, at
+  10% and then 50%, each step held for a minute and judged once it has
+  20 requests, the hub's defaults for a canary. `approval` starts the
+  release held and stops the deploy there, in a state of its own,
+  `approval`, until a member approves it; the deploy then goes on and
+  moves traffic as it asked, a switch or a canary.
+
+- **A stricter choice is kept.** A held deploy stays held under either
+  policy, since a held release already waits for a person to give it
+  traffic, and a canary keeps its own steps. What the policy changed is
+  recorded on the deploy as a sentence, given in the API's answer as
+  `policy`, shown beside the deploy on the site's page, printed by the
+  tool and added to the deploy's audit entry.
+
+- **Approval comes before the commands.** A deploy that waits has a
+  ready, held release and has run nothing with it, so a migration named
+  to run before traffic runs only once a member has approved, and the
+  held release can be looked at first. Approving queues the deploy's job
+  again, which takes its turn on the site as any deploy does and finds
+  every step before the approval done. Turning the deploy down ends it
+  as `declined` and drains its release. Either is taken on the site's
+  page, through the API (`POST /deploys/ID/approve` and `/decline`) or
+  with `muructl hosting approve` and `decline`, by a person: a deploy
+  token approves nothing, its own deploy included. A member may approve
+  a deploy they made themselves; the policy holds back what a deploy
+  token in CI does, not a member's own choice.
+
+- **A newer deploy replaces one that waits.** A deploy that takes its
+  turn ends each older one still waiting as `superseded`, as it does one
+  still queued, and leaves its release held, out of traffic, until
+  someone drains it or prunes the site's releases.
+
+- **Committed code only** refuses a deploy that does not name its commit
+  and say its tree had no uncommitted changes, so that every release of
+  the site is a commit someone can look up. The refusal comes when Muru's
+  edge asks the hub first, before any of the archive is read, and for a
+  directory deployed from the hub's own machine before it is packed.
+
+- **The hello site is not held to the policy.** It is the hub's own
+  project, not the site's code, and redeploying it resets a site.
+
+- **Trusted publishers alone** waits for trusted publishing itself
+  (#13).
+
 ## 8.3 The deploy job
 
 ```mermaid
@@ -124,11 +175,11 @@ sequenceDiagram
 - **How traffic moves is the deploy's own,** given with the upload: at
   once (`switch`), not at all (`hold`), or as a canary with its steps,
   each step's hold, the requests a step needs and its capacity (section
-  8.4). A site's policy that
-  bounds that choice is not built (#61), nor is waiting for a member's
-  approval.
+  8.4), made stricter where the site's policy asks (section 8.2.1).
 
-- **A deploy that asks for more than a switch starts its release held.**
+- **A deploy that asks for more than a switch starts its release held,**
+  as does one that waits for approval, which stops once the release is
+  ready, before anything runs with it (section 8.2.1).
   The job then runs each command named to run before traffic, in order,
   with the held release (`RunCommand` naming the release, detached), and
   waits for each to end, for at most half an hour. A command that fails,
@@ -152,8 +203,9 @@ sequenceDiagram
   followed by the time its turn would come does not run and ends as
   `superseded`, a state of its own, which whoever follows it is told as
   they are of any end. A deploy that starts also ends, as `superseded`,
-  each older deploy of the site still queued, so that one whose job
-  never ran or failed before it began does not stay queued. A deploy
+  each older deploy of the site still queued or waiting for approval, so
+  that one whose job never ran or failed before it began does not stay
+  queued. A deploy
   that has recorded no step for longer
   than any step may take (35 minutes) is one whose job died: it is ended
   as failed and holds the site no longer. Taking a dead job's deploy up

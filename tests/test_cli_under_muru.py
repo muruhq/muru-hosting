@@ -16,6 +16,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 import urllib.request
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -315,6 +316,60 @@ def test_a_canary_shares_the_serving_releases_workers_on_the_site(
         assert (rollout["candidate"], rollout["capacity"]) == (release, "shared")
     finally:
         assert tool.run("rollout", "abort").status == 0
+
+
+def test_a_deploy_waits_held_for_approval_then_serves(
+    tool: Tool, running_site: RunningSite, tmp_path: Path
+) -> None:
+    project = tmp_path / "shop"
+    project.mkdir()
+    (project / "shop.py").write_text(
+        "def application(environ, start_response):\n"
+        "    start_response('200 OK', [('Content-Type', 'text/plain')])\n"
+        "    return [b'approved']\n"
+    )
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "shop"\nversion = "1"\nrequires-python = ">=3.12"\n\n'
+        '[tool.muru]\nentrypoint = "shop:application"\n'
+    )
+
+    assert tool.run("policy", "--traffic", "approval").status == 0
+
+    try:
+        waits = tool.run("-C", str(project), "deploy", "--json")
+
+        assert waits.status == 0, waits.err
+        assert waits.json["state"] == "approval"
+
+        # The release is ready on the site and has no traffic.
+
+        release = waits.json["release"]
+        listed = tool.run("release", "list", "--json").json["releases"]
+        held = next(one for one in listed if one["id"] == release)
+
+        assert held["state"] == "ready"
+        assert not held.get("serving")
+
+        approved = tool.run("approve", str(waits.json["id"]))
+
+        assert approved.status == 0, approved.err
+
+        # The jobs worker takes the deploy up again and moves the traffic.
+
+        deadline = time.monotonic() + 60
+
+        while time.monotonic() < deadline:
+            if tool.run("status", "--json").json["live"]["current_release"] == release:
+                break
+
+            time.sleep(0.5)
+
+        assert tool.run("status", "--json").json["live"]["current_release"] == release
+
+        with urllib.request.urlopen(running_site.url, timeout=10) as answer:
+            assert answer.read() == b"approved"
+    finally:
+        assert tool.run("policy", "--traffic", "asked").status == 0
 
 
 def test_old_releases_and_their_sources_are_removed_with_the_tool(

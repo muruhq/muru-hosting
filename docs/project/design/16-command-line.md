@@ -218,8 +218,10 @@ sequenceDiagram
   release's log and the command that shows more, and exits with a status
   that says which kind of failure it was. A limit the project asks for
   that the site's caps lower is printed once as a warning, as the
-  site's daemon words it (section 8.3.1). `--no-wait` returns once the
-  deploy is queued.
+  site's daemon words it (section 8.3.1). What the site's policy changed
+  of the deploy is printed once it is queued, and a deploy that waits
+  for approval ends the tool's part with the command that approves it
+  (section 8.2.1). `--no-wait` returns once the deploy is queued.
 
 ## 16.6 The site's own settings
 
@@ -277,6 +279,7 @@ runs it. Run that way, its help and its errors name `muructl hosting`.
 | `sites`, `link OWNER/NAME` | the sites the person sees; write the site, and the hub where the project names none, into the project's settings, once the hub shows the person the site, or saying it was not looked for |
 | `deploy` | check, pack, upload and follow, with `--hold`, `--canary [STEPS]`, `--capacity own\|shared`, `--before-traffic COMMAND`, `--dry-run`, `--no-wait`, `--no-check` and `-m` |
 | `status`, `open` | the site's state; its address, or with `--hub-page` its page on the hub, in a browser |
+| `policy`, `approve DEPLOY`, `decline DEPLOY` | the site's deploy policy, or set it with `--traffic asked\|canary\|approval` and `--committed-only true\|false`; let a deploy that waits for approval go on, or turn it down (section 8.2.1) |
 | `release list`, `rollback`, `promote RELEASE` | releases and where traffic goes |
 | `release prune --keep N` | remove old releases and unused sources (section 8.6), or with `--dry-run` say which would go |
 | `rollout`, `rollout start RELEASE`, `rollout pause`, `resume`, `promote`, `abort` | the site's rollout and its control; a canary started with `--capacity shared` shares the serving release's workers (section 8.4) |

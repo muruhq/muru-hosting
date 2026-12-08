@@ -122,6 +122,7 @@ def _site_context(request: HttpRequest, found: Site, feed: bool = True) -> dict[
         "keep_releases": pruning.KEEP,
         "may_manage_access": services.may_manage_access(request.user, found),
         "deploy_from_disk": settings.HUB_DEPLOY_FROM_DISK,
+        "traffic_policies": Site.Traffic.choices,
         "restart": restart,
         "busy": restart is not None or any(deploy.finished_at is None for deploy in deploys),
     }
@@ -254,6 +255,39 @@ def deploy(request: HttpRequest, owner: str, name: str) -> HttpResponse:
         return f"Queued a deploy of {path}{', to be held' if hold else ''}."
 
     return _act(request, owner, name, action)
+
+
+@require_POST
+def policy(request: HttpRequest, owner: str, name: str) -> HttpResponse:
+    """Set how the site's deploys may move traffic and whether they must be of a commit."""
+
+    traffic = request.POST.get("traffic", "")
+    committed_only = request.POST.get("committed_only") == "1"
+
+    return _act(
+        request,
+        owner,
+        name,
+        lambda found, actor: services.set_deploy_policy(found, traffic, committed_only, actor),
+    )
+
+
+@require_POST
+def approve(request: HttpRequest, owner: str, name: str, deploy: int) -> HttpResponse:
+    """Let a deploy that waits for approval move traffic as it asked."""
+
+    return _act(
+        request, owner, name, lambda found, actor: services.approve_deploy(found, deploy, actor)
+    )
+
+
+@require_POST
+def decline(request: HttpRequest, owner: str, name: str, deploy: int) -> HttpResponse:
+    """Turn down a deploy that waits for approval, and stop its release."""
+
+    return _act(
+        request, owner, name, lambda found, actor: services.decline_deploy(found, deploy, actor)
+    )
 
 
 @require_POST

@@ -189,6 +189,8 @@ deploy token may call:
 | `POST /rollout/ACTION` | `pause`, `resume`, `promote` or `abort` the rollout |
 | `POST /restart`, `POST /restart/cancel` | restart the serving release's workers one at a time, and stop that |
 | `POST /maintenance` | the maintenance page on or off, from JSON with `on` |
+| `GET /policy`, `POST /policy` | the site's deploy policy; set it from JSON with `traffic` (`asked`, `canary` or `approval`) and `committed_only`, keeping what is left out (section 8.2.1) |
+| `POST /deploys/ID/approve`, `POST /deploys/ID/decline` | let a deploy that waits for approval go on, or turn it down and stop its release |
 | `POST /releases/prune` | remove the old releases and unused sources (section 8.6), from JSON with `keep` and `dry_run`; the answer lists what went and the bytes given back |
 | `GET /commands` | the commands the serving release declares |
 | `POST /commands/COMMAND/runs` | run one, with its `inputs` as JSON; 202 with the run's id and where to follow it |

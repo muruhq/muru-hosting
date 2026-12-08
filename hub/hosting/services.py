@@ -20,6 +20,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.urls import reverse
+from django.utils import timezone
 from muru.uploads import Upload
 from muruhosting_stubs.muru.admin.v1 import admin_pb2
 
@@ -287,6 +288,7 @@ def deploy_hello(site: Site) -> Deploy:
         archive_directory(settings.HELLO_SITE_DIR),
         description="The hello site",
         env={"HELLO_SITE": site.slug, "HELLO_HUB_URL": page},
+        policy=False,
     )
 
 
@@ -328,6 +330,7 @@ def deploy_directory(
 
     archive = archive_directory(directory)
     state = archives.git_state(directory)
+    _check_committed(site, archive.commit, state.dirty)
 
     deploy = start_deploy(
         site,
@@ -337,13 +340,14 @@ def deploy_directory(
         ref=state.ref,
         dirty=state.dirty,
     )
+    queued = "Queued, held." if hold else "Queued."
     _record(
         site,
         actor,
         rule,
         "deploy",
         f"From {directory}",
-        "Queued, held." if hold else "Queued.",
+        f"{queued} {deploy.policy}" if deploy.policy else queued,
         deploy=deploy,
     )
 
@@ -366,6 +370,7 @@ def check_upload(
     *,
     commit: str = "",
     ref: str = "",
+    dirty: bool | None = None,
     description: str = "",
     hold: bool = False,
     before_traffic: Sequence[str] = (),
@@ -401,7 +406,33 @@ def check_upload(
     if len(ref) > 255 or len(description) > 255:
         raise ActionRefused("A branch and a description are at most 255 characters each.")
 
+    _check_committed(site, commit, dirty)
+
     return rule
+
+
+def _check_committed(site: Site, commit: str, dirty: bool | None) -> None:
+    """Refuse a deploy that is not of a commit as it stands, where the site's policy asks for one.
+
+    The deploy has to name its commit and say its tree had no uncommitted
+    changes, so that every release of the site is a commit someone can look
+    up (specification section 8.2.1).
+    """
+
+    if not site.committed_only:
+        return
+
+    if dirty:
+        raise ActionRefused(
+            f"{site.slug} takes only deploys of a commit as it stands, and this tree has "
+            "uncommitted changes. Commit them, then deploy again."
+        )
+
+    if not commit or dirty is None:
+        raise ActionRefused(
+            f"{site.slug} takes only deploys of a commit as it stands, and this deploy does not "
+            "say which commit it is and that its tree has no uncommitted changes."
+        )
 
 
 @observed(label="sites.deploy_upload", capture="none")
@@ -439,6 +470,7 @@ def deploy_upload(
         actor,
         commit=commit,
         ref=ref,
+        dirty=dirty,
         description=description,
         hold=hold,
         before_traffic=before_traffic,
@@ -464,6 +496,7 @@ def deploy_upload(
     asked += ["held"] if hold else []
     asked += [f"as a canary at {','.join(map(str, canary.steps))}%"] if canary else []
     asked += ["sharing capacity"] if canary and canary.shared else []
+    queued = f"Queued, {', '.join(asked)}." if asked else "Queued."
 
     _record(
         site,
@@ -471,7 +504,7 @@ def deploy_upload(
         rule,
         "deploy",
         description or f"Archive {sha256[:12]}",
-        f"Queued, {', '.join(asked)}." if asked else "Queued.",
+        f"{queued} {deploy.policy}" if deploy.policy else queued,
         deploy=deploy,
     )
 
@@ -495,8 +528,13 @@ def start_deploy(
     hold: bool = False,
     ref: str = "",
     dirty: bool | None = None,
+    policy: bool = True,
 ) -> Deploy:
-    """Keep a source archive, record a deploy of it and queue the job that carries it out."""
+    """Keep a source archive, record a deploy of it and queue the job that carries it out.
+
+    The site's deploy policy applies unless `policy` is false, as for the
+    hello site, which is the hub's own project and not the site's code.
+    """
 
     archives.keep(_archive_store(), archive)
 
@@ -509,6 +547,7 @@ def start_deploy(
         description=description,
         env=env,
         hold=hold,
+        policy=policy,
     )
 
 
@@ -524,8 +563,18 @@ def _queue_deploy(
     hold: bool = False,
     before_traffic: list[str] | None = None,
     canary: Canary | None = None,
+    policy: bool = True,
 ) -> Deploy:
-    """Record a deploy of an archive the hub holds, and queue the job that carries it out."""
+    """Record a deploy of an archive the hub holds, and queue the job that carries it out.
+
+    What the deploy asks for is first made as strict as the site's deploy
+    policy, where `policy` says it applies.
+    """
+
+    needs_approval, changed = False, ""
+
+    if policy:
+        canary, needs_approval, changed = _apply_policy(site, hold, canary)
 
     deploy = Deploy.objects.create(
         site=site,
@@ -539,6 +588,8 @@ def _queue_deploy(
         hold=hold,
         before_traffic=before_traffic or [],
         canary=asdict(canary) if canary is not None else None,
+        policy=changed,
+        needs_approval=needs_approval,
         trace_headers=dict(wrapture.trace_headers()),
     )
 
@@ -547,6 +598,137 @@ def _queue_deploy(
     transaction.on_commit(lambda: tasks.run_deploy.enqueue(deploy.pk))
 
     return deploy
+
+
+def _apply_policy(site: Site, hold: bool, canary: Canary | None) -> tuple[Canary | None, bool, str]:
+    """Make how a deploy moves traffic as strict as its site's policy (specification section 8.2.1).
+
+    It returns the deploy's canary, whether it waits for a member's
+    approval, and what the policy changed, said for the deploy's record.
+    A deploy that asks for something stricter keeps it: a held release
+    already waits for someone to give it traffic.
+    """
+
+    if hold or site.traffic_policy == Site.Traffic.ASKED:
+        return canary, False, ""
+
+    if site.traffic_policy == Site.Traffic.CANARY:
+        if canary is not None:
+            return canary, False, ""
+
+        steps = ",".join(map(str, POLICY_CANARY.steps))
+
+        return (
+            POLICY_CANARY,
+            False,
+            f"The site's policy moves traffic as a canary, so it goes as one at {steps}%.",
+        )
+
+    return canary, True, "The site's policy moves traffic only once a member approves the deploy."
+
+
+@observed(label="sites.set_deploy_policy")
+def set_deploy_policy(
+    site: Site, traffic: str, committed_only: bool, actor: User | None = None
+) -> str:
+    """Set how the site's deploys may move traffic and whether they must be of a commit.
+
+    The policy applies to deploys queued after it is set. One waiting for
+    approval keeps waiting.
+    """
+
+    rule = _admit(site, actor, OPERATES)
+
+    if traffic not in Site.Traffic.values:
+        raise ActionRefused("Give how traffic moves as asked, canary or approval.")
+
+    site.traffic_policy = Site.Traffic(traffic)
+    site.committed_only = committed_only
+    site.save(update_fields=["traffic_policy", "committed_only"])
+
+    said = f"Deploys move traffic {site.get_traffic_policy_display().lower()}"
+    said += ", and must be of a commit as it stands." if committed_only else "."
+    _record(site, actor, rule, "policy", f"{traffic}, committed only: {committed_only}", said)
+
+    return said
+
+
+@observed(label="sites.approve_deploy")
+def approve_deploy(site: Site, deploy_id: int, actor: User | None = None) -> str:
+    """Let a deploy that waits for a member's approval go on, and move traffic as it asked.
+
+    Its job is queued again, and takes its turn on the site as any deploy
+    does. A deploy token cannot approve, its own deploy or any other.
+    """
+
+    rule = _admit(site, actor, OPERATES)
+
+    with transaction.atomic():
+        deploy = site.deploys.select_for_update().filter(pk=deploy_id).first()
+
+        if deploy is None:
+            raise ActionRefused(f"{site.slug} has no deploy {deploy_id}.")
+
+        if deploy.state != Deploy.State.APPROVAL:
+            raise ActionRefused(
+                f"Deploy {deploy.pk} is not waiting for approval: "
+                f"it is {deploy.get_state_display().lower()}."
+            )
+
+        deploy.state, deploy.step, deploy.message = Deploy.State.QUEUED, "", ""
+        deploy.approved_by, deploy.approved_at = actor, timezone.now()
+        deploy.finished_at = None
+        deploy.save(
+            update_fields=[
+                "state",
+                "step",
+                "message",
+                "approved_by",
+                "approved_at",
+                "finished_at",
+                "touched_at",
+            ]
+        )
+        transaction.on_commit(lambda: tasks.run_deploy.enqueue(deploy.pk))
+
+    how = "as a canary" if deploy.canary is not None else "at once"
+    said = f"Deploy {deploy.pk} is approved: release {deploy.release} takes traffic {how}."
+    _record(site, actor, rule, "approve", f"Deploy {deploy.pk}", said, deploy=deploy)
+
+    return said
+
+
+@observed(label="sites.decline_deploy")
+def decline_deploy(site: Site, deploy_id: int, actor: User | None = None) -> str:
+    """Turn down a deploy that waits for a member's approval, and stop its release."""
+
+    rule = _admit(site, actor, OPERATES)
+    deploy = site.deploys.filter(pk=deploy_id).first()
+
+    if deploy is None:
+        raise ActionRefused(f"{site.slug} has no deploy {deploy_id}.")
+
+    # The deploy is turned down before its release is stopped, so that an
+    # approval at the same moment finds it no longer waiting.
+
+    who = f" by {actor.username}" if actor is not None else ""
+    declined = Deploy.objects.filter(pk=deploy.pk, state=Deploy.State.APPROVAL).update(
+        state=Deploy.State.DECLINED, message=f"Turned down{who}.", touched_at=timezone.now()
+    )
+
+    if not declined:
+        raise ActionRefused(
+            f"Deploy {deploy.pk} is not waiting for approval: "
+            f"it is {deploy.get_state_display().lower()}."
+        )
+
+    def call(helper: HelperClient) -> str:
+        stopped = tasks.stop_held(deploy, helper)
+        Deploy.objects.filter(pk=deploy.pk).update(message=f"Turned down{who}. {stopped}")
+
+        return f"Deploy {deploy.pk} is turned down. {stopped}"
+
+    return _operate(site, actor, rule, "decline", f"Deploy {deploy.pk}", call)
 
 
 @observed(label="sites.forget")
@@ -819,6 +1001,11 @@ class Canary:
 # How a canary's releases are sized, in Muru's words.
 
 CAPACITIES = {"own": False, "shared": True}
+
+# The canary a deploy that asks to switch is given, where the site's policy
+# moves traffic as a canary: the hub's defaults for one.
+
+POLICY_CANARY = Canary([10, 50], 60, 20)
 
 
 def canary_of(steps: str, hold_seconds: int, min_requests: int, capacity: str = "own") -> Canary:
@@ -1186,7 +1373,7 @@ def deploys_of(site: Site, viewer: User | None, newest: int = 20) -> list[Deploy
 
     _see(site, viewer)
 
-    return list(site.deploys.all()[:newest])
+    return list(site.deploys.select_related("approved_by")[:newest])
 
 
 @observed(label="sites.deploy")

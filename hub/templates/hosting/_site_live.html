@@ -137,7 +137,20 @@
       <td>{{ deploy.created_at|date:"j M Y H:i" }} UTC</td>
       <td>{{ deploy.description }}{% if deploy.commit %} at <code>{{ deploy.commit|slice:":12" }}</code>{% endif %}</td>
       <td>{{ deploy.release }}</td>
-      <td><span class="state state-{{ deploy.state }}">{{ deploy.get_state_display }}</span>{% if deploy.step %}<br>{{ deploy.step }}{% endif %}{% for line in deploy.lowered %}<br><span class="muted">{{ line }}</span>{% endfor %}{% if deploy.message %}<br><span class="error">{{ deploy.message }}</span>{% endif %}</td>
+      <td><span class="state state-{{ deploy.state }}">{{ deploy.get_state_display }}</span>{% if deploy.step %}<br>{{ deploy.step }}{% endif %}{% if deploy.policy %}<br><span class="muted">{{ deploy.policy }}</span>{% endif %}{% if deploy.approved_at %}<br><span class="muted">Approved{% if deploy.approved_by %} by {{ deploy.approved_by.get_username }}{% endif %} {{ deploy.approved_at|date:"j M H:i" }} UTC</span>{% endif %}{% for line in deploy.lowered %}<br><span class="muted">{{ line }}</span>{% endfor %}{% if deploy.message %}<br><span class="{% if deploy.state == 'failed' %}error{% else %}muted{% endif %}">{{ deploy.message }}</span>{% endif %}
+        {% if may_operate and deploy.state == "approval" %}
+        <div class="actions">
+          <form method="post" action="{% url 'site-approve' site.owner.get_username site.name deploy.pk %}" data-confirm="Approve deploy {{ deploy.pk }}, giving release {{ deploy.release }} traffic {% if deploy.canary %}as a canary{% else %}at once{% endif %}?">
+            {% csrf_token %}
+            <button type="submit">Approve</button>
+          </form>
+          <form method="post" action="{% url 'site-decline' site.owner.get_username site.name deploy.pk %}" data-confirm="Turn down deploy {{ deploy.pk }} and stop release {{ deploy.release }}?">
+            {% csrf_token %}
+            <button type="submit" class="quiet">Turn down</button>
+          </form>
+        </div>
+        {% endif %}
+      </td>
     </tr>
     {% endfor %}
   </tbody>

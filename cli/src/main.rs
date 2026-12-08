@@ -104,6 +104,30 @@ enum Action {
     /// Show how the site stands
     Status,
 
+    /// Let a deploy that waits for a member's approval move traffic as it asked
+    Approve {
+        /// The deploy's number, as `deploy` gave it
+        deploy: u64,
+    },
+
+    /// Turn down a deploy that waits for a member's approval, and stop its release
+    Decline {
+        /// The deploy's number, as `deploy` gave it
+        deploy: u64,
+    },
+
+    /// Show the site's deploy policy, or set it
+    Policy {
+        /// How a deploy may move traffic: asked, as each deploy asks; canary, a deploy that asks
+        /// to switch goes as a canary; approval, a release waits held until a member approves it
+        #[arg(long, value_parser = ["asked", "canary", "approval"])]
+        traffic: Option<String>,
+
+        /// Take only deploys of a commit with no uncommitted changes: true or false
+        #[arg(long)]
+        committed_only: Option<bool>,
+    },
+
     /// Open the site in a browser
     Open {
         /// Open the site's page on the hub in its place
@@ -353,6 +377,12 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
         Action::Link { site } => commands::link(&context, &site),
         Action::Deploy(arguments) => commands::deploy(&context, &arguments),
         Action::Status => commands::status(&context),
+        Action::Approve { deploy } => commands::act(&context, &format!("/deploys/{deploy}/approve"), None),
+        Action::Decline { deploy } => commands::act(&context, &format!("/deploys/{deploy}/decline"), None),
+        Action::Policy {
+            traffic,
+            committed_only,
+        } => commands::site_policy(&context, traffic, committed_only),
         Action::Open { hub_page } => commands::open(&context, hub_page),
         Action::Release {
             command: ReleaseCommand::List,

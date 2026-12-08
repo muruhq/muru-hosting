@@ -52,9 +52,26 @@ ENDS = {
     "canary": Deploy.State.CANARY,
 }
 
+# The states in which a deploy's job has nothing to do. One waiting for
+# approval is queued again when a member approves it.
+
+ENDED = frozenset(
+    {
+        Deploy.State.FAILED,
+        Deploy.State.SUPERSEDED,
+        Deploy.State.DECLINED,
+        Deploy.State.APPROVAL,
+        *ENDS.values(),
+    }
+)
+
 
 class DeployFailed(Exception):
     """A deploy that cannot go on, with the reason to record."""
+
+
+class AwaitingApproval(Exception):
+    """A deploy whose release is ready and held, and waits for a member to approve it."""
 
 
 @task
@@ -112,7 +129,7 @@ def _run_deploy(deploy_id: int) -> None:
     deploy = Deploy.objects.select_related("site", "site__owner").get(pk=deploy_id)
     site = deploy.site
 
-    if deploy.state in {Deploy.State.FAILED, Deploy.State.SUPERSEDED, *ENDS.values()}:
+    if deploy.state in ENDED:
         return
 
     # A job run again holds its turn already. One that starts takes it,
@@ -141,10 +158,29 @@ def _run_deploy(deploy_id: int) -> None:
                 _deploy(deploy, cast("HelperClient", recorder))
         except (DeployFailed, HelperError) as error:
             _finish(deploy, Deploy.State.FAILED, str(error))
+        except AwaitingApproval:
+            _finish(
+                deploy,
+                Deploy.State.APPROVAL,
+                f"Release {deploy.release} is ready and held, and takes traffic once a member "
+                "approves the deploy.",
+            )
         else:
             _finish(deploy, ENDS[deploy.strategy], "")
         finally:
             audit.add_calls(deploy, calls)
+
+
+def _passed_by(passed: Deploy, deploy: Deploy) -> str:
+    """Say why an older deploy, queued or waiting for approval, gives way to a newer one."""
+
+    if passed.state != Deploy.State.APPROVAL:
+        return f"Deploy {deploy.pk} came after it and took its place before it started."
+
+    return (
+        f"Deploy {deploy.pk} came after it and took its place before it was approved. "
+        f"Release {passed.release} was left held, out of traffic."
+    )
 
 
 def under_way(site: Site) -> QuerySet[Deploy]:
@@ -169,7 +205,9 @@ def _take_turn(deploy: Deploy) -> bool:
             site = Site.objects.select_for_update().get(pk=deploy.site_id)
             newer = (
                 site.deploys.filter(pk__gt=deploy.pk)
-                .exclude(state__in=[Deploy.State.FAILED, Deploy.State.SUPERSEDED])
+                .exclude(
+                    state__in=[Deploy.State.FAILED, Deploy.State.SUPERSEDED, Deploy.State.DECLINED]
+                )
                 .order_by("pk")
                 .last()
             )
@@ -201,14 +239,12 @@ def _take_turn(deploy: Deploy) -> bool:
                 # never runs, or failed before it started, does not stay
                 # queued for good.
 
-                older = site.deploys.filter(pk__lt=deploy.pk, state=Deploy.State.QUEUED)
+                older = site.deploys.filter(
+                    pk__lt=deploy.pk, state__in=[Deploy.State.QUEUED, Deploy.State.APPROVAL]
+                )
 
                 for passed in older:
-                    _finish(
-                        passed,
-                        Deploy.State.SUPERSEDED,
-                        f"Deploy {deploy.pk} came after it and took its place before it started.",
-                    )
+                    _finish(passed, Deploy.State.SUPERSEDED, _passed_by(passed, deploy))
 
                 return True
 
@@ -297,6 +333,14 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
     if release.state != "ready":
         raise DeployFailed(release.message or f"The release is {release.state}.")
 
+    # A deploy the site's policy holds for approval stops here, its release
+    # ready and held, before any command runs with it: a member's approval
+    # queues the job again, which finds every step before this one done
+    # (specification section 8.2.1).
+
+    if deploy.needs_approval and deploy.approved_at is None:
+        raise AwaitingApproval
+
     # The release is ready and, where the deploy asked for more than a
     # switch, has no traffic yet. The commands it names run with it as it
     # stands, and a failure leaves traffic where it was (specification
@@ -316,11 +360,11 @@ def _deploy(deploy: Deploy, helper: HelperClient) -> None:
             raise DeployFailed(said) from error
 
         with wrapture.block("deploy:stop"):
-            stopped = _stop_held(deploy, helper)
+            stopped = stop_held(deploy, helper)
 
         raise DeployFailed(f"{said} {stopped}") from error
 
-    if deploy.before_traffic or deploy.canary is not None:
+    if deploy.starts_held:
         with wrapture.block("deploy:traffic", data={"strategy": deploy.strategy}):
             _move_traffic(deploy, helper)
 
@@ -372,8 +416,8 @@ def _run_before_traffic(deploy: Deploy, helper: HelperClient, name: str) -> None
         raise DeployFailed(f"{name} failed (run {known['run']}): {said}; traffic has not moved.")
 
 
-def _stop_held(deploy: Deploy, helper: HelperClient) -> str:
-    """Drain and stop the held release of a deploy that failed, and say what came of it.
+def stop_held(deploy: Deploy, helper: HelperClient) -> str:
+    """Stop the held release of a deploy that ended without traffic, and say what came of it.
 
     A release that serves is never stopped, whatever the deploy believes
     of it.

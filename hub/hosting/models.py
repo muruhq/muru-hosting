@@ -35,6 +35,13 @@ class Site(models.Model):
         READY = "ready", "Ready"
         FAILED = "failed", "Failed"
 
+    class Traffic(models.TextChoices):
+        """How the site's policy lets a deploy move traffic (specification section 8.2.1)."""
+
+        ASKED = "asked", "As each deploy asks"
+        CANARY = "canary", "As a canary, at least"
+        APPROVAL = "approval", "Only once a member approves"
+
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -66,6 +73,16 @@ class Site(models.Model):
         max_length=1024,
         blank=True,
         help_text="The site's directory as its daemon reads it, which holds its sources and data.",
+    )
+    traffic_policy = models.CharField(
+        max_length=16,
+        choices=Traffic.choices,
+        default=Traffic.ASKED,
+        help_text="How a deploy may move the site's traffic, which a deploy can make stricter.",
+    )
+    committed_only = models.BooleanField(
+        default=False,
+        help_text="Refuse a deploy that does not come from a commit with no uncommitted changes.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -120,8 +137,8 @@ class Deploy(models.Model):
     It records what was asked for, its commit and description among it,
     before there is a release to carry them, and how far its job has got,
     so that a job run again goes on from there. A deploy that runs commands
-    before traffic, or moves traffic as a canary, starts its release held
-    whether or not `hold` leaves it so. The release Muru makes is
+    before traffic, moves traffic as a canary or waits for a member's
+    approval starts its release held whether or not `hold` leaves it so. The release Muru makes is
     given the commit and description as its metadata, and the site's page
     reads them from there.
     """
@@ -134,8 +151,10 @@ class Deploy(models.Model):
         DEPLOYING = "deploying", "Starting the release"
         RUNNING = "running", "Running commands before traffic"
         SERVING = "serving", "Serving"
+        APPROVAL = "approval", "Waiting for a member's approval"
         HELD = "held", "Started and held"
         CANARY = "canary", "Started as a canary"
+        DECLINED = "declined", "Turned down"
         FAILED = "failed", "Failed"
         SUPERSEDED = "superseded", "Replaced by a newer deploy"
 
@@ -185,6 +204,23 @@ class Deploy(models.Model):
         blank=True,
         help_text="The runs of the commands before traffic, as far as the job has got.",
     )
+    policy = models.TextField(
+        blank=True,
+        help_text="What the site's deploy policy changed of what the deploy asked for.",
+    )
+    needs_approval = models.BooleanField(
+        default=False,
+        help_text="Whether the release waits, once it is ready, for a member to approve it.",
+    )
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        help_text="The member who approved the deploy, where one did.",
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
     release = models.CharField(max_length=32, blank=True, help_text="The Muru release, such as r2.")
     lowered = models.JSONField(
         default=list,
@@ -225,7 +261,9 @@ class Deploy(models.Model):
     def starts_held(self) -> bool:
         """Say whether the release starts without traffic, for the job to move it after."""
 
-        return self.hold or self.canary is not None or bool(self.before_traffic)
+        return (
+            self.hold or self.canary is not None or bool(self.before_traffic) or self.needs_approval
+        )
 
 
 class Token(models.Model):

@@ -155,7 +155,14 @@ def site_json(request: HttpRequest, site: Site) -> dict[str, Any]:
         "group": site.group.name if site.group is not None else None,
         "address": site.url,
         "page": _url(request, "site", site.owner.username, site.name),
+        "policy": policy_json(site),
     }
+
+
+def policy_json(site: Site) -> dict[str, Any]:
+    """Describe a site's deploy policy."""
+
+    return {"traffic": site.traffic_policy, "committed_only": site.committed_only}
 
 
 def deploy_json(deploy: Deploy, request: HttpRequest | None = None) -> dict[str, Any]:
@@ -175,6 +182,10 @@ def deploy_json(deploy: Deploy, request: HttpRequest | None = None) -> dict[str,
         "canary": deploy.canary,
         "before_traffic": deploy.before_traffic,
         "command_runs": deploy.command_runs,
+        "policy": deploy.policy,
+        "needs_approval": deploy.needs_approval,
+        "approved_by": deploy.approved_by.username if deploy.approved_by else None,
+        "approved_at": deploy.approved_at.isoformat() if deploy.approved_at else None,
         "sha256": deploy.sha256,
         "commit": deploy.commit,
         "ref": deploy.ref,
@@ -442,6 +453,7 @@ def deploys(request: HttpRequest, token: Token, owner: str, name: str) -> HttpRe
     asked: dict[str, Any] = {
         "commit": request.GET.get("commit", "").strip().lower(),
         "ref": request.GET.get("ref", "").strip(),
+        "dirty": _flag(request, "dirty"),
         "description": request.GET.get("description", "").strip(),
         "hold": strategy == "hold",
         "before_traffic": [name.strip() for name in request.GET.getlist("before_traffic")],
@@ -473,9 +485,7 @@ def deploys(request: HttpRequest, token: Token, owner: str, name: str) -> HttpRe
             "Send the source archive as the request's body, which this hub's edge receives.",
         )
 
-    deploy = services.deploy_upload(
-        found, received[0], sha256, _person(token), dirty=_flag(request, "dirty"), **asked
-    )
+    deploy = services.deploy_upload(found, received[0], sha256, _person(token), **asked)
 
     response = JsonResponse(deploy_json(deploy, request), status=202)
     response["Location"] = _url(request, "api-deploy", owner, name, deploy.pk)
@@ -490,6 +500,55 @@ def deploy(request: HttpRequest, token: Token, owner: str, name: str, deploy: in
     found = services.deploy_of(_site(token, owner, name), deploy, _person(token))
 
     return JsonResponse(deploy_json(found, request))
+
+
+@endpoint("POST")
+def deploy_approve(
+    request: HttpRequest, token: Token, owner: str, name: str, deploy: int
+) -> HttpResponse:
+    """Let a deploy that waits for a member's approval move traffic as it asked."""
+
+    return _said(services.approve_deploy(_site(token, owner, name), deploy, _person(token)))
+
+
+@endpoint("POST")
+def deploy_decline(
+    request: HttpRequest, token: Token, owner: str, name: str, deploy: int
+) -> HttpResponse:
+    """Turn down a deploy that waits for a member's approval, and stop its release."""
+
+    return _said(services.decline_deploy(_site(token, owner, name), deploy, _person(token)))
+
+
+@endpoint("GET", "POST")
+def policy(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Say a site's deploy policy, or with POST set it.
+
+    The policy is set as JSON: `traffic`, one of `asked`, `canary` and
+    `approval`, and `committed_only`, true or false. What is left out is
+    kept as it was.
+    """
+
+    found = _site(token, owner, name)
+
+    if request.method == "POST":
+        given = _given(request)
+        committed_only = given.get("committed_only", found.committed_only)
+
+        if not isinstance(committed_only, bool):
+            raise services.ActionRefused("Give committed_only as true or false.")
+
+        said = services.set_deploy_policy(
+            found,
+            str(given.get("traffic") or found.traffic_policy),
+            committed_only,
+            _person(token),
+        )
+        found.refresh_from_db()
+
+        return JsonResponse({"message": said, "policy": policy_json(found)})
+
+    return JsonResponse({"policy": policy_json(found)})
 
 
 @endpoint("GET", deploy_token=True)
