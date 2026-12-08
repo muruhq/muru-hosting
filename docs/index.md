@@ -16,6 +16,25 @@ applications. It is not a product and not a supported project: nothing
 about it is stable, and nothing should be hosted on it that matters.
 ```
 
+## Tutorials
+
+```{toctree}
+:maxdepth: 1
+
+tutorials/first-site
+```
+
+## Reference
+
+```{toctree}
+:maxdepth: 1
+
+reference/command-line
+reference/api
+reference/hub-settings
+reference/management-commands
+```
+
 ## Project
 
 ```{toctree}

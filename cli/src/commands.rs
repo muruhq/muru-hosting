@@ -766,6 +766,11 @@ fn follow_to_end(
         return Ok(0);
     }
 
+    // Where the release's log is read is said when the deploy is made, and
+    // not again by the stream that follows it.
+
+    let log = text(&made, "log").to_string();
+
     made = follow_deploy(api, &made)?;
     context.print_json(&made);
 
@@ -813,10 +818,41 @@ fn follow_to_end(
         }
         _ => {
             eprintln!("error: the deploy failed: {}", text(&made, "message"));
+            show_log_tail(api, &log, &made);
             eprintln!("`muructl hosting events` and `muructl hosting logs` show more.");
 
             Ok(exit::NOT_STARTED)
         }
+    }
+}
+
+/// How many of the last lines of a failed release's log a deploy shows.
+const LOG_TAIL: u32 = 30;
+
+/// Show the end of the log of the release a failed deploy made, where it made one.
+///
+/// What the release wrote as it started is usually why it did not, so
+/// it goes to standard error below the reason Muru gave. A log that
+/// cannot be read is left out: the deploy's failure is what is reported.
+fn show_log_tail(api: &Api, log: &str, deploy: &Value) {
+    if log.is_empty() || text(deploy, "release").is_empty() {
+        return;
+    }
+
+    let Ok(read) = api.get(&format!("{log}?lines={LOG_TAIL}")) else {
+        return;
+    };
+
+    let lines = read["lines"].as_array().map(Vec::as_slice).unwrap_or_default();
+
+    if lines.is_empty() {
+        return;
+    }
+
+    eprintln!("the end of release {}'s log:", text(deploy, "release"));
+
+    for line in lines {
+        eprintln!("  {}", line.as_str().unwrap_or(""));
     }
 }
 
@@ -1114,6 +1150,79 @@ pub fn open(context: &Context, hub_page: bool) -> Result<u8> {
     if context.print_json(&json!({"address": address})) || !io::stdout().is_terminal() || !browse(address) {
         println!("{address}");
     }
+
+    Ok(0)
+}
+
+/// Open one of the site's releases in a browser before it takes traffic, or print the way in.
+pub fn preview(
+    context: &Context,
+    release: Option<String>,
+    print: bool,
+    header: bool,
+    valid_for: Option<u64>,
+    new_secret: bool,
+) -> Result<u8> {
+    let api = context.api()?;
+    let mut asked = json!({"new_secret": new_secret});
+
+    if let Some(release) = release {
+        asked["release"] = json!(release);
+    }
+
+    if let Some(seconds) = valid_for {
+        asked["valid_for"] = json!(seconds);
+    }
+
+    let made = api.post(&context.site_path("/preview")?, Some(&asked))?;
+
+    if context.print_json(&made) {
+        return Ok(0);
+    }
+
+    if new_secret {
+        eprintln!(
+            "release {} has a new preview secret: links, cookies and headers given out before no \
+             longer preview it",
+            text(&made, "release")
+        );
+    }
+
+    if header {
+        println!("Muru-Preview: {}", text(&made, "header"));
+
+        return Ok(0);
+    }
+
+    let links: Vec<&str> = made["links"]
+        .as_array()
+        .map(|links| links.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+
+    let Some(first) = links.first() else {
+        let why = match text(&made, "unreachable") {
+            "" => "the site has no address".to_string(),
+            why => why.to_string(),
+        };
+
+        bail!(
+            "there is no link to release {}: {why}; `--header` prints the header that previews it",
+            text(&made, "release")
+        );
+    };
+
+    // A link works once, so only the first is opened, and one that could
+    // not be opened is printed to be followed by hand.
+
+    if print || !io::stdout().is_terminal() || !browse(first) {
+        for link in &links {
+            println!("{link}");
+        }
+
+        return Ok(0);
+    }
+
+    eprintln!("opened a preview of release {}", text(&made, "release"));
 
     Ok(0)
 }

@@ -1,0 +1,96 @@
+# Builds of the command line tool for download (specification section
+# 16.9): one archive for each of macOS and Linux, on Apple silicon, Intel
+# and Arm. A tag named cli-vVERSION makes a GitHub release that holds them;
+# a run started by hand builds them and keeps them with the run, to try
+# the builds without a release. Like the rest of the repository these are
+# a proof of concept's, with no promise of stability.
+
+name: cli-release
+
+on:
+  push:
+    tags: ["cli-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+          - target: x86_64-apple-darwin
+            runner: macos-latest
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # A tag says which version it releases, and the tool says its own.
+      - name: Check the tag against the tool's version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' cli/Cargo.toml | head -1)
+
+          if [ "cli-v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "The tag is $GITHUB_REF_NAME and cli/Cargo.toml says $version." >&2
+            exit 1
+          fi
+
+      # Linux builds are linked with musl, so one binary runs whatever C
+      # library the machine has.
+      - name: Install musl
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install --yes musl-tools
+
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+      - run: cargo build --release --locked --manifest-path cli/Cargo.toml --target ${{ matrix.target }}
+
+      # The archive holds the tool under both its names, the second a link
+      # to the first, as `just cli-install` leaves them.
+      - name: Pack the archive
+        shell: bash
+        run: |
+          mkdir -p dist/pack
+          cp cli/target/${{ matrix.target }}/release/muru-hosting dist/pack/muru-hosting
+          ln -s muru-hosting dist/pack/muructl-hosting
+          tar -C dist/pack -czf dist/muru-hosting-${{ matrix.target }}.tar.gz muru-hosting muructl-hosting
+
+          (cd dist && shasum -a 256 muru-hosting-${{ matrix.target }}.tar.gz > muru-hosting-${{ matrix.target }}.tar.gz.sha256)
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: muru-hosting-${{ matrix.target }}
+          path: |
+            dist/muru-hosting-${{ matrix.target }}.tar.gz
+            dist/muru-hosting-${{ matrix.target }}.tar.gz.sha256
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "muru-hosting command line tool ${GITHUB_REF_NAME#cli-v}" \
+            --notes "Builds of the muru-hosting command line tool, a proof of concept with no promise of stability. Unpack the archive for your machine and put both names on your path."

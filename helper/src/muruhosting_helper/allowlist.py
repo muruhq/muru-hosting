@@ -73,6 +73,7 @@ CHANGING = frozenset(
         "StoreSource",
         "SetSecret",
         "RemoveSecret",
+        "PreviewRelease",
     }
 )
 

@@ -205,6 +205,7 @@ The calls a deploy needs and the calls that operate a site, in
 | `POST /api/v1/sites/OWNER/NAME/deploys` | deploy the archive in the body | yes |
 | `GET /api/v1/sites/OWNER/NAME/deploys/ID` | how far a deploy has got | yes |
 | `GET /api/v1/sites/OWNER/NAME/deploys/ID/stream` | the deploy's steps as Server-Sent Events | yes |
+| `GET /api/v1/sites/OWNER/NAME/deploys/ID/log` | the last `lines` of the log of the release the deploy made, which say why one did not start | yes |
 
 A site's, each beneath `/api/v1/sites/OWNER/NAME`, none of which a
 deploy token may call:
@@ -213,6 +214,7 @@ deploy token may call:
 | --- | --- |
 | `GET /releases` | the site's releases, newest first, with the serving one and the one before it |
 | `POST /releases/RELEASE/promote` | move traffic to a release |
+| `POST /preview` | links that show a release to a browser whatever serves, and the `Muru-Preview` header that does the same, from JSON with `release` (the site's one held release unless given), `valid_for` in seconds and `new_secret`; the answer is a secret, is not to be cached, and is in no record the hub keeps |
 | `POST /rollback` | move traffic back to the release before |
 | `GET /rollout`, `POST /rollout` | the latest rollout; start a canary of a held release, from JSON with `release`, `steps`, `hold_seconds`, `min_requests` and `capacity` (`own` or `shared`) |
 | `POST /rollout/ACTION` | `pause`, `resume`, `promote` or `abort` the rollout |

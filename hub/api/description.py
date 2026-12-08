@@ -86,6 +86,14 @@ CALLS = (
     Call("GET", f"{SITE}/deploys/{{deploy}}", "How far one deploy has got", deploy_token=True),
     Call(
         "GET",
+        f"{SITE}/deploys/{{deploy}}/log",
+        "The last lines of the log of the release the deploy made, oldest first, "
+        "which say why a release did not start",
+        deploy_token=True,
+        query={"lines": "How many lines, 50 unless said"},
+    ),
+    Call(
+        "GET",
         f"{SITE}/deploys/{{deploy}}/stream",
         "The deploy's steps as Server-Sent Events, until it has finished",
         deploy_token=True,
@@ -152,6 +160,17 @@ CALLS = (
         "POST",
         f"{SITE}/releases/{{release}}/promote",
         "Move the site's traffic to one of its releases",
+    ),
+    Call(
+        "POST",
+        f"{SITE}/preview",
+        "Make links that show one of the site's releases to a browser, whatever serves; "
+        "the links and the header are secrets",
+        takes={
+            "release": "The release, such as r7; the site's one held release unless said",
+            "valid_for": "How many seconds the links last, 60 unless said and at most 3600",
+            "new_secret": "true to end every link and header given out before",
+        },
     ),
     Call("POST", f"{SITE}/rollback", "Move the site's traffic back to the release before"),
     Call("GET", f"{SITE}/rollout", "The site's latest rollout, under way or ended"),

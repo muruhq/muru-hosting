@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
+from urllib.parse import urlsplit
 
 import wrapture
 from django.conf import settings
@@ -928,6 +929,73 @@ def set_maintenance(site: Site, on: bool, actor: User | None = None) -> str:
     return _operate(site, actor, rule, "maintenance", "on" if on else "off", call)
 
 
+# How long a preview's links may last, as the daemon has it: a minute
+# unless said, and at most an hour.
+
+MAX_PREVIEW_SECONDS = 3600
+
+
+@dataclass(frozen=True)
+class Preview:
+    """A way in to one of a site's releases before it takes traffic.
+
+    The links and the header are secrets: whoever holds one sees the
+    release. They are given to the person who asked and kept nowhere.
+    """
+
+    release: str
+    links: list[str]
+    header: str
+    valid_for: int
+    unreachable: str
+
+
+@observed(label="sites.preview", capture="none")
+def preview(
+    site: Site,
+    release: str = "",
+    valid_for: int = 0,
+    new_secret: bool = False,
+    actor: User | None = None,
+) -> Preview:
+    """Make links by which a browser sees one of a site's releases, whatever serves.
+
+    The release is the one named, or the site's one held release. Each
+    link works once, within a minute or the `valid_for` seconds given, and
+    from then on that browser's requests go to the release until it
+    closes. `new_secret` ends every link and header given out before. The
+    audit log keeps who asked and for which release, never a link.
+    """
+
+    rule = _admit(site, actor, OPERATES)
+
+    if not 0 <= valid_for <= MAX_PREVIEW_SECONDS:
+        raise ActionRefused(
+            f"A preview's links last at most {MAX_PREVIEW_SECONDS} seconds, which is an hour."
+        )
+
+    made: list[Preview] = []
+
+    def call(helper: HelperClient) -> str:
+        given = helper.preview(release, valid_for, new_secret, urlsplit(site.url).hostname or "")
+
+        made.append(
+            Preview(
+                release=given.release,
+                links=[link.url for link in given.links],
+                header=given.header,
+                valid_for=given.valid_for_ms // 1000,
+                unreachable=given.unreachable,
+            )
+        )
+
+        return f"A preview of release {given.release} was made."
+
+    _operate(site, actor, rule, "preview", release, call)
+
+    return made[0]
+
+
 @observed(label="sites.prune_releases")
 def prune_releases(
     site: Site, keep: int, actor: User | None = None, dry_run: bool = False
@@ -1396,6 +1464,30 @@ def deploy_of(site: Site, deploy: int, viewer: User | None) -> Deploy:
         raise ActionRefused(f"{site.slug} has no deploy {deploy}.")
 
     return found
+
+
+@observed(label="sites.deploy_log")
+def deploy_log_of(site: Site, deploy: int, viewer: User | None, lines: int = 50) -> list[str]:
+    """Read the last lines of the log of the release a deploy made, oldest first.
+
+    It is for a deploy that failed, to say why its release did not start,
+    and is read by whoever may follow the deploy. A deploy that made no
+    release has no log.
+    """
+
+    found = deploy_of(site, deploy, viewer)
+
+    if not found.release:
+        return []
+
+    if not site.helper_address:
+        raise SiteUnreachable("The site has no helper to ask.")
+
+    try:
+        with HelperClient(site.helper_address, site.helper_token) as helper:
+            return helper.log(max(1, min(lines, MAX_LOG_LINES)), found.release)
+    except HelperError as error:
+        raise _refusal(error) from error
 
 
 # What a site's own settings may be named (specification section 8.7): a

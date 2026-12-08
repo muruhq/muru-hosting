@@ -32,7 +32,8 @@ this list in the same change.
   the teaching use, where each student would otherwise write their own
   to deploy on a push (ADR 0002).
 
-- How the command line tool is given to people: release binaries, a
+- How the command line tool is given to people beyond the archives a
+  release holds (section 16.9): a
   Homebrew formula, or a wheel on PyPI that carries the binary as
   `muructl` itself is installed, which would put it beside `muructl` in
   a project's environment.

@@ -56,6 +56,7 @@ CHANGES = {
     "set_env": "muru.admin.v1.Admin/ApplyConfig",
     "set_secret": "muru.admin.v1.Admin/SetSecret",
     "remove_secret": "muru.admin.v1.Admin/RemoveSecret",
+    "preview": "muru.admin.v1.Admin/PreviewRelease",
 }
 
 
@@ -405,6 +406,37 @@ class HelperClient:
 
         return secret
 
+    @observed(label="helper.preview", category="external", capture="none")
+    def preview(
+        self, release: str = "", valid_for: int = 0, new_secret: bool = False, name: str = ""
+    ) -> admin_pb2.ReleasePreview:
+        """Make entry links to a release's preview, and the header that previews it.
+
+        With no release named it is the site's one held release. The links
+        last `valid_for` seconds, a minute when 0, and each works once.
+        `new_secret` gives the release a new preview secret first, so
+        what was given out before previews nothing. The answer is a
+        secret: whoever holds it sees the release.
+        """
+
+        try:
+            preview: admin_pb2.ReleasePreview = self._admin.PreviewRelease(
+                admin_pb2.PreviewReleaseRequest(
+                    app=APP,
+                    release=release,
+                    all=not name,
+                    name=name,
+                    valid_for_ms=valid_for * 1000,
+                    new_secret=new_secret,
+                ),
+                metadata=self._metadata,
+                timeout=TIMEOUT,
+            )
+        except grpc.RpcError as error:
+            raise HelperError("making a preview of the release", error) from error
+
+        return preview
+
     @observed(label="helper.drain", category="external", capture="none")
     def drain(self, release: str) -> admin_pb2.Release:
         """Take a release out of traffic, let its requests finish and stop it."""
@@ -527,12 +559,15 @@ class HelperClient:
         return list(response.events)[::-1]
 
     @observed(label="helper.log", category="external", capture="none")
-    def log(self, lines: int) -> list[str]:
-        """Return the last lines of the serving release's log, oldest first."""
+    def log(self, lines: int, release: str = "") -> list[str]:
+        """Return the last lines of a release's log, oldest first.
+
+        The release is the serving one unless another is named.
+        """
 
         try:
             tail = self._admin.TailLogs(
-                admin_pb2.TailLogsRequest(app=APP, lines=lines),
+                admin_pb2.TailLogsRequest(app=APP, release=release, lines=lines),
                 metadata=self._metadata,
                 timeout=TIMEOUT,
             )

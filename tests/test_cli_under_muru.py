@@ -293,6 +293,100 @@ def test_a_deploy_whose_command_fails_leaves_no_release_running(
     assert made["state"] in {"draining", "stopped"}, made
 
 
+def test_a_release_that_does_not_start_shows_the_end_of_its_log(
+    tool: Tool, running_site: RunningSite, tmp_path: Path
+) -> None:
+    project = tmp_path / "shop"
+    project.mkdir()
+    (project / "shop.py").write_text(
+        "import sys\n\n"
+        "print('the stock list is missing', file=sys.stderr, flush=True)\n\n"
+        "raise RuntimeError('no stock list')\n"
+    )
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "shop"\nversion = "1"\nrequires-python = ">=3.12"\n\n'
+        '[tool.muru]\nentrypoint = "shop:application"\n'
+    )
+
+    # Unchecked, as the tool's own check would stop it before the upload.
+
+    ran = tool.run("-C", str(project), "deploy", "--no-check")
+
+    assert ran.status == 4, ran.err
+    assert "error: the deploy failed" in ran.err
+    assert "the end of release" in ran.err
+    assert "no stock list" in ran.err
+
+
+def test_a_held_release_is_previewed_while_the_site_serves_another(
+    tool: Tool, running_site: RunningSite, tmp_path: Path
+) -> None:
+    project = tmp_path / "shop"
+    project.mkdir()
+    (project / "shop.py").write_text(
+        "def application(environ, start_response):\n"
+        "    start_response('200 OK', [('Content-Type', 'text/plain')])\n"
+        "    return [b'the shop as it will be']\n"
+    )
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "shop"\nversion = "1"\nrequires-python = ">=3.12"\n\n'
+        '[tool.muru]\nentrypoint = "shop:application"\n'
+    )
+
+    held = tool.run("-C", str(project), "deploy", "--hold", "--json")
+
+    assert held.status == 0, held.err
+    assert held.json["state"] == "held"
+
+    try:
+        # The header shows the held release to the request that carries it,
+        # and the site serves everyone else as it did.
+
+        said = tool.run("preview", "--header")
+
+        assert said.status == 0, said.err
+
+        name, _, value = said.out.strip().partition(": ")
+
+        assert name == "Muru-Preview"
+        assert value.startswith(f"{held.json['release']}.")
+
+        asked = urllib.request.Request(running_site.url, headers={name: value})
+
+        with urllib.request.urlopen(asked, timeout=10) as page:
+            assert page.read() == b"the shop as it will be"
+
+        with urllib.request.urlopen(running_site.url, timeout=10) as page:
+            assert page.read() != b"the shop as it will be"
+
+        # A link is for the site's own address, and leads into the preview.
+
+        printed = tool.run("preview", held.json["release"], "--print", "--valid-for", "120")
+
+        assert printed.status == 0, printed.err
+        assert printed.out.startswith(running_site.url + "_muru/preview/"), printed.out
+
+        # A new secret ends the header given out before.
+
+        again = tool.run("preview", "--header", "--new-secret")
+
+        assert again.status == 0, again.err
+        assert again.out.strip() != said.out.strip()
+
+        with urllib.request.urlopen(asked, timeout=10) as page:
+            assert page.read() != b"the shop as it will be"
+    finally:
+        # The held release is stopped, so the tests that follow find the
+        # site with none.
+
+        with grpc.insecure_channel(running_site.helper_address) as channel:
+            admin_pb2_grpc.AdminStub(channel).DrainRelease(
+                admin_pb2.DrainReleaseRequest(app="site", release=held.json["release"]),
+                metadata=[("authorization", f"Bearer {running_site.token}")],
+                timeout=10,
+            )
+
+
 def test_a_canary_shares_the_serving_releases_workers_on_the_site(
     tool: Tool, tmp_path: Path
 ) -> None:

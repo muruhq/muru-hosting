@@ -154,6 +154,34 @@ enum Action {
         hub_page: bool,
     },
 
+    /// Open a release in a browser before it takes traffic
+    ///
+    /// The browser is given a link that works once, and from then on its
+    /// requests go to the release, whatever serves everyone else, until
+    /// it closes or visits /_muru/preview/leave. A link, and the header
+    /// `--header` prints, let whoever holds them see the release: treat
+    /// them as a password for it.
+    Preview {
+        /// The release, such as r7; the site's one held release unless given
+        release: Option<String>,
+
+        /// Print the links and open nothing
+        #[arg(long)]
+        print: bool,
+
+        /// Print the Muru-Preview header, which previews the release for curl or a test client
+        #[arg(long, conflicts_with = "print")]
+        header: bool,
+
+        /// How long the links last, in seconds: a minute unless given, an hour at most
+        #[arg(long, value_name = "SECONDS")]
+        valid_for: Option<u64>,
+
+        /// End every link, cookie and header given out before
+        #[arg(long)]
+        new_secret: bool,
+    },
+
     /// The site's releases
     Release {
         #[command(subcommand)]
@@ -438,6 +466,13 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
         Action::Secret { command } => commands::site_secret(&context, command),
         Action::Redeploy { no_wait } => commands::redeploy(&context, no_wait),
         Action::Open { hub_page } => commands::open(&context, hub_page),
+        Action::Preview {
+            release,
+            print,
+            header,
+            valid_for,
+            new_secret,
+        } => commands::preview(&context, release, print, header, valid_for, new_secret),
         Action::Release {
             command: ReleaseCommand::List,
         } => commands::releases(&context),

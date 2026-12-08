@@ -287,12 +287,13 @@ Not built: taking up a deploy whose job stopped part way (#90).
 | Roll back | `Rollback` to the retained release |
 | Deploy without traffic | `Deploy` with `hold`, which a deploy from a site's page can ask for; the deploy's record ends as held, not serving |
 | Promote a held release, or one kept warm | `PromoteRelease` |
+| Preview a release before it takes traffic | `PreviewRelease`, for the release named or the site's one held release, with the links built from the name in the site's address. The links and the header are given to whoever asked and kept nowhere: the audit entry names the release and who asked, and the answer is in no span |
 | Start a canary of a held release | `StartRollout` with its steps, each step's hold, the requests a step needs before it is judged and its capacity; the other gates keep Muru's defaults |
 | Control a canary | `PauseRollout`, `ResumeRollout`, `PromoteRollout`, `AbortRollout` |
 | Restart workers | `RestartRelease` for the serving release, which returns once its workers are marked; the daemon replaces them one at a time within each group's surge and carries on without the hub. The site's page shows the release's `restart` (how many are marked and left) while it is under way, and `CancelRestart` stops it |
 | Maintenance page | `SetMaintenance` |
 | Declared commands | `ListCommands`, `RunCommand` with `detach`, then `TailCommandRun` streamed to the browser, and `StopCommandRun`. The hub runs only a command the serving release declares, with its declared inputs, and its audit entry shows a secret input as `***`. A run is shown only when the daemon's record of it is for the site's application |
-| Logs and events | `TailLogs` and `WatchEvents` streamed; `ListEvents` for history |
+| Logs and events | `TailLogs` and `WatchEvents` streamed; `ListEvents` for history. `TailLogs` naming the release a deploy made gives the end of that release's log, which says why one did not start |
 | Metrics | `GetMetrics` read by the hub for its charts, or Prometheus scraping each site |
 | Custom domains | section 9 |
 | Recreate the pod (admin) | delete the pod; the Deployment makes another |

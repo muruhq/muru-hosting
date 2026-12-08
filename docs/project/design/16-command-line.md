@@ -289,6 +289,7 @@ runs it. Run that way, its help and its errors name `muructl hosting`.
 | `sites`, `link OWNER/NAME` | the sites the person sees; write the site, and the hub where the project names none, into the project's settings, once the hub shows the person the site, or saying it was not looked for |
 | `deploy` | check, pack, upload and follow, with `--hold`, `--canary [STEPS]`, `--capacity own\|shared`, `--before-traffic COMMAND`, `--dry-run`, `--no-wait`, `--no-check` and `-m` |
 | `status`, `open` | the site's state; its address, or with `--hub-page` its page on the hub, in a browser |
+| `preview [RELEASE]` | open a release in a browser before it takes traffic, the site's one held release unless named; `--print` prints the links, `--header` the `Muru-Preview` header for curl or a test client, `--valid-for SECONDS` says how long the links last and `--new-secret` ends those given out before |
 | `env`, `env set NAME=VALUE...`, `env unset NAME...` | the site's own environment variables; set or remove some (section 8.7) |
 | `secret`, `secret set NAME`, `secret remove NAME` | the site's secrets and whether each has a value; give one the value read from standard input, or remove it |
 | `redeploy` | deploy the serving release's source again and follow it, with `--no-wait`, for a change of the site's settings to reach its workers |
@@ -349,6 +350,33 @@ runs it. Run that way, its help and its errors name `muructl hosting`.
   not read a site's settings, so with one the comparison is left to the
   site's daemon, which refuses the release.
 
-Not built: `preview`, the tail of a failed
-release's log after a deploy fails, release builds for download, and
-completing a site's releases and declared commands from the hub.
+- **A deploy whose release did not start** prints the reason Muru gave
+  and then the last 30 lines of that release's log, read from the hub
+  for the deploy, which a deploy token may read too. A log that cannot
+  be read is left out.
+
+- **`preview`** asks the hub for the way in to a release and opens the
+  first link, which works once. What it is given is a secret, so it is
+  printed only when asked for with `--print`, `--header` or `--json`,
+  or when no browser could be opened.
+
+Not built: completing a site's releases and declared commands from the
+hub.
+
+## 16.9 Builds for download
+
+The workflow `cli-release` builds the tool for macOS on Apple silicon
+and Intel and for Linux on x86-64 and Arm, the Linux builds linked with
+musl so that one binary runs whatever C library a machine has. Each
+build is an archive holding the tool under both its names, with its
+SHA-256 beside it.
+
+- **A tag `cli-vVERSION`** makes a GitHub release holding the four
+  archives. The version is the one in `cli/Cargo.toml`, and a tag that
+  names another fails the workflow.
+
+- **A run started by hand** builds the archives and keeps them with the
+  run, with no release.
+
+How the tool reaches people beyond that (a Homebrew formula, a wheel
+that carries the binary) is still open (section 13).

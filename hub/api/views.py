@@ -201,6 +201,7 @@ def deploy_json(deploy: Deploy, request: HttpRequest | None = None) -> dict[str,
         owner, name = deploy.site.owner.username, deploy.site.name
         described["url"] = _url(request, "api-deploy", owner, name, deploy.pk)
         described["stream"] = _url(request, "api-deploy-stream", owner, name, deploy.pk)
+        described["log"] = _url(request, "api-deploy-log", owner, name, deploy.pk)
 
     return described
 
@@ -506,6 +507,19 @@ def deploy(request: HttpRequest, token: Token, owner: str, name: str, deploy: in
     return JsonResponse(deploy_json(found, request))
 
 
+@endpoint("GET", deploy_token=True)
+def deploy_log(
+    request: HttpRequest, token: Token, owner: str, name: str, deploy: int
+) -> HttpResponse:
+    """Read the last lines of the log of the release a deploy made, oldest first."""
+
+    lines = services.deploy_log_of(
+        _site(token, owner, name), deploy, _person(token), _number(request, "lines", 50)
+    )
+
+    return JsonResponse({"lines": lines})
+
+
 @endpoint("POST")
 def deploy_approve(
     request: HttpRequest, token: Token, owner: str, name: str, deploy: int
@@ -639,6 +653,44 @@ def promote(
     """Move a site's traffic to one of its releases."""
 
     return _said(services.promote(_site(token, owner, name), release, _person(token)))
+
+
+@endpoint("POST")
+def preview(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Make links that show one of a site's releases to a browser, whatever serves.
+
+    The answer is a secret, and is not to be kept by anything between the
+    hub and whoever asked.
+    """
+
+    given = _given(request)
+    release = given.get("release", "")
+
+    if not isinstance(release, str):
+        raise services.ActionRefused("Give release as text.")
+
+    if not isinstance(given.get("new_secret", False), bool):
+        raise services.ActionRefused("Give new_secret as true or false.")
+
+    made = services.preview(
+        _site(token, owner, name),
+        release,
+        _whole(given, "valid_for", 0),
+        given.get("new_secret", False),
+        _person(token),
+    )
+    answer = JsonResponse(
+        {
+            "release": made.release,
+            "links": made.links,
+            "header": made.header,
+            "valid_for": made.valid_for,
+            "unreachable": made.unreachable,
+        }
+    )
+    answer.headers["Cache-Control"] = "no-store"
+
+    return answer
 
 
 @endpoint("GET", "POST")
