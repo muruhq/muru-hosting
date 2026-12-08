@@ -114,6 +114,39 @@ CALLS = (
             "no uncommitted changes",
         },
     ),
+    Call(
+        "POST",
+        f"{SITE}/redeploy",
+        "Deploy the source of the serving release again, as a new release that takes the "
+        "site's settings as they now are",
+        answers={202: "The deploy, queued"},
+    ),
+    Call(
+        "GET",
+        f"{SITE}/settings",
+        "The site's own environment variables, its secrets with whether each has a value and "
+        "never the value, and the Muru the site runs",
+    ),
+    Call(
+        "POST",
+        f"{SITE}/env",
+        "Set some of the site's own environment variables and remove others",
+        takes={
+            "set": "The variables to set, an object of names and values",
+            "unset": "The variables to remove, a list of names",
+        },
+    ),
+    Call(
+        "POST",
+        f"{SITE}/secrets/{{secret}}",
+        "Give one of the site's secrets a value, which is never shown again",
+        takes={"value": "The secret's value, as text (required)"},
+    ),
+    Call(
+        "POST",
+        f"{SITE}/secrets/{{secret}}/remove",
+        "Remove the value of one of the site's secrets",
+    ),
     Call("GET", f"{SITE}/releases", "The site's releases, newest first, as the daemon gives them"),
     Call(
         "POST",

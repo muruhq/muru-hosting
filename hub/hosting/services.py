@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Container, Sequence
 from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -1387,6 +1388,272 @@ def deploy_of(site: Site, deploy: int, viewer: User | None) -> Deploy:
         raise ActionRefused(f"{site.slug} has no deploy {deploy}.")
 
     return found
+
+
+# What a site's own settings may be named (specification section 8.7): a
+# variable as a shell names one, and a secret as Muru has a project name
+# one, in lower case.
+
+ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
+SECRET_NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+MAX_ENV_VALUE = 32 * 1024
+MAX_SECRET_VALUE = 64 * 1024
+
+NEXT_RELEASE = (
+    "A release made from now on takes the change; deploy again for the site's workers to have it."
+)
+
+
+@dataclass(frozen=True)
+class SiteSecret:
+    """One of a site's secrets: its name and whether it has a value, never the value."""
+
+    name: str
+    variables: list[str]
+    has_value: bool
+    set_at: datetime | None
+
+
+@dataclass(frozen=True)
+class SiteSettings:
+    """A site's own settings as a release made now would take them."""
+
+    env: dict[str, str]
+    secrets: list[SiteSecret]
+    muru_version: str
+
+
+def _admit_settings(site: Site, viewer: User | None) -> None:
+    """Refuse someone who may see a site but not act on it a read of its settings.
+
+    A variable's value may be an address or a name others should not have,
+    so the settings are read by those who may change them.
+    """
+
+    _see(site, viewer)
+
+    if viewer is not None and not may_operate(viewer, site):
+        raise NotPermitted("Only the site's owner and members read its settings.")
+
+
+@observed(label="sites.settings")
+def settings_of(site: Site, viewer: User | None) -> SiteSettings:
+    """Read a site's own environment variables and secrets, and the Muru it runs.
+
+    The variables are those set on the site, not those its project or the
+    hub gives a release. A secret is one the site's releases name or one
+    that was given a value, with whether it has one and never the value.
+    """
+
+    _admit_settings(site, viewer)
+
+    def call(helper: HelperClient) -> SiteSettings:
+        return SiteSettings(
+            env=_plain_env(helper.app()),
+            secrets=sorted(map(_site_secret, helper.secrets()), key=lambda secret: secret.name),
+            muru_version=helper.status().version,
+        )
+
+    return _ask(site, viewer, call)
+
+
+def _plain_env(app: admin_pb2.App | None) -> dict[str, str]:
+    """Read the variables set on a site's application, by name, without what names a secret."""
+
+    entries = app.settings.env if app is not None else []
+    plain = {
+        entry.name: entry.value for entry in entries if not (entry.secret or entry.secret_store)
+    }
+
+    return dict(sorted(plain.items()))
+
+
+def _site_secret(secret: admin_pb2.Secret) -> SiteSecret:
+    """Describe one of a site's secrets from the key the daemon keeps it under."""
+
+    uses = [use for use in secret.uses if use.app == APP]
+    name = uses[0].secret if uses else secret.key.removeprefix(f"{APP}.")
+    variables = sorted({variable for use in uses for variable in use.variables})
+    set_at = (
+        datetime.fromtimestamp(secret.set_unix_ms / 1000, tz=UTC)
+        if secret.HasField("set_unix_ms")
+        else None
+    )
+
+    return SiteSecret(name=name, variables=variables, has_value=secret.has_value, set_at=set_at)
+
+
+def _named(names: Sequence[str]) -> str:
+    """Write a list of names as a sentence has one."""
+
+    listed = sorted(names)
+
+    return listed[0] if len(listed) == 1 else f"{', '.join(listed[:-1])} and {listed[-1]}"
+
+
+@observed(label="sites.set_env", capture="none")
+def set_env(
+    site: Site, env: dict[str, str], unset: Sequence[str] = (), actor: User | None = None
+) -> str:
+    """Set some of a site's own environment variables and remove others.
+
+    They are kept on the site's application in its daemon, stated in the
+    document the hub applies for the site, so every release made after the
+    change takes them, beneath what the release is given itself. The audit
+    entry names the variables and never their values.
+    """
+
+    rule = _admit(site, actor, OPERATES)
+
+    for name, value in env.items():
+        if not ENV_NAME.fullmatch(name):
+            raise ActionRefused(
+                f"{name or 'An empty name'} is not a variable's name: use letters, digits and "
+                "underscores, not starting with a digit."
+            )
+
+        if not isinstance(value, str) or "\x00" in value or len(value.encode()) > MAX_ENV_VALUE:
+            raise ActionRefused(f"Give {name} a value of text, of at most {MAX_ENV_VALUE} bytes.")
+
+    for name in unset:
+        if not ENV_NAME.fullmatch(name):
+            raise ActionRefused(f"{name or 'An empty name'} is not a variable's name.")
+
+    both = sorted(set(env) & set(unset))
+
+    if both:
+        raise ActionRefused(f"{both[0]} is both set and removed.")
+
+    if not env and not unset:
+        raise ActionRefused("Name a variable to set or to remove.")
+
+    def call(helper: HelperClient) -> str:
+        # The document states every variable, so those the site has are
+        # read first and the change made to them.
+
+        stated = {**_plain_env(helper.app()), **env}
+        absent = sorted(name for name in unset if name not in stated)
+
+        if absent:
+            raise ActionRefused(f"The site has no variable {absent[0]}.")
+
+        kept = {name: value for name, value in stated.items() if name not in unset}
+        report = helper.set_env(site.site_dir, kept)
+
+        if report.errors:
+            raise ActionRefused("; ".join(report.errors))
+
+        did = [f"Set {_named(list(env))}"] if env else []
+        did += [f"{'removed' if env else 'Removed'} {_named(unset)}"] if unset else []
+
+        return f"{', and '.join(did)}. {NEXT_RELEASE}"
+
+    detail = " ".join([*sorted(env), *(f"-{name}" for name in sorted(unset))])
+
+    return _operate(site, actor, rule, "env", detail, call)
+
+
+@observed(label="sites.set_secret", capture="none")
+def set_secret(site: Site, name: str, value: str, actor: User | None = None) -> str:
+    """Give one of a site's secrets a value, which is never shown or recorded again.
+
+    The secret is the one the site's project names, as `STRIPE_KEY = {
+    secret = "stripe_key" }` does, and the site's daemon keeps the value in
+    a store of its own. A release reads it when it starts.
+    """
+
+    rule = _admit(site, actor, OPERATES)
+    _check_secret_name(name)
+
+    # The ends of lines after a value are not part of it, as Muru has it.
+
+    value = value.rstrip("\r\n") if isinstance(value, str) else ""
+
+    if not value or "\x00" in value or len(value.encode()) > MAX_SECRET_VALUE:
+        raise ActionRefused(
+            f"Give the secret a value of text, not empty and of at most {MAX_SECRET_VALUE} bytes."
+        )
+
+    def call(helper: HelperClient) -> str:
+        helper.set_secret(name, value)
+
+        return f"The secret {name} is set. {NEXT_RELEASE}"
+
+    return _operate(site, actor, rule, "secret-set", name, call)
+
+
+@observed(label="sites.remove_secret")
+def remove_secret(site: Site, name: str, actor: User | None = None) -> str:
+    """Remove the value of one of a site's secrets.
+
+    The releases that run keep the value they started with. A release that
+    names the secret is refused from then on, until it has a value again.
+    """
+
+    rule = _admit(site, actor, OPERATES)
+    _check_secret_name(name)
+
+    def call(helper: HelperClient) -> str:
+        helper.remove_secret(name)
+
+        return (
+            f"The secret {name} has no value now. The releases that run keep the one they "
+            "started with, and a deploy that names it is refused until it is set again."
+        )
+
+    return _operate(site, actor, rule, "secret-remove", name, call)
+
+
+def _check_secret_name(name: str) -> None:
+    """Refuse a name no project could give a secret."""
+
+    if not SECRET_NAME.fullmatch(name):
+        raise ActionRefused(
+            f"{name or 'An empty name'} is not a secret's name: use lower case letters, digits "
+            "and underscores, starting with a letter, as the project names it."
+        )
+
+
+@observed(label="sites.redeploy")
+def redeploy(site: Site, actor: User | None = None) -> Deploy:
+    """Deploy the source of a site's serving release again, as a new release.
+
+    It is how a change to the site's own settings reaches its workers: a
+    release reads its variables and secrets when it starts, so a new one is
+    made from the same source, with the usual drain and the release before
+    it to roll back to (specification section 8.7). The site's deploy
+    policy applies to it as to any deploy.
+    """
+
+    rule = _admit(site, actor, OPERATES)
+    _no_deploy_under_way(site)
+    serving = _ask(site, actor, lambda helper: helper.app())
+    release = serving.current_release if serving is not None else ""
+    before = site.deploys.filter(release=release).order_by("-pk").first() if release else None
+
+    if before is None:
+        raise ActionRefused(
+            "No release the hub deployed is serving, so there is none to deploy again."
+        )
+
+    if not archives.path_of(_archive_store(), before.sha256).is_file():
+        raise ActionRefused(
+            f"The hub no longer holds the source of release {release}. Deploy the project again."
+        )
+
+    deploy = _queue_deploy(
+        site,
+        before.sha256,
+        commit=before.commit,
+        ref=before.ref,
+        dirty=before.dirty,
+        description=f"Release {release} again",
+        env=before.env,
+    )
+    queued = f"Queued. {deploy.policy}" if deploy.policy else "Queued."
+    _record(site, actor, rule, "deploy", f"Release {release} again", queued, deploy=deploy)
+
+    return deploy
 
 
 def _account(username: str) -> User:

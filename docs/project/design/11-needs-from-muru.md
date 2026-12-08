@@ -28,6 +28,7 @@ Muru closes it. The pinned Muru release is 0.1.0a43.
 | [muruhq/muru#1153](https://github.com/muruhq/muru/issues/1153) | the operator's limits as caps a release's own settings cannot pass, and the plan of a deploy listing what they lower (in 0.1.0a41) | a site's caps on a request (sections 3.2 and 8.3.1) |
 | [muruhq/muru#1157](https://github.com/muruhq/muru/issues/1157) | `keep_releases`: the daemon removes an application's older releases itself as a release takes the traffic (in 0.1.0a42) | a site's old releases (section 8.6) |
 | [muruhq/muru#153](https://github.com/muruhq/muru/issues/153) | a request body sent with a `Content-Encoding` decoded by the edge, `request_encoding = "decode"`, an upload stored and hashed as decoded (in 0.1.0a43) | a source archive compressed on its way to the hub (sections 2.6.1 and 16.5) |
+| [muruhq/muru#1185](https://github.com/muruhq/muru/issues/1185), [muruhq/muru#1228](https://github.com/muruhq/muru/issues/1228) | a project names the secrets it needs and the daemon's file binds them to a store; `SetSecret`, `RemoveSecret` and `ListSecrets` for a file store the daemon may write (in 0.1.0a43) | a site's own secrets, set through the hub (section 8.7) |
 | [muruhq/muru#146](https://github.com/muruhq/muru/issues/146) | the admin API over TCP with tokens and roles | stage 1: replaces the helper's proxy |
 | [muruhq/muru#148](https://github.com/muruhq/muru/issues/148) | the controller split from where the processes run | stage 1: the supervisor in the site's container |
 | [muruhq/muru#187](https://github.com/muruhq/muru/issues/187) | an admin API client and access model for applications | the shared access model, and a published client in place of this repository's stubs |
@@ -51,7 +52,7 @@ the code works around also has an issue in this repository with the
 `workaround` label, which says where the workaround is and what to change
 once Muru closes the gap.
 
-Items 1, 2, 3, 7 to 11 and 14 to 23 are closed, and say what
+Items 1, 2, 3, 7 to 11 and 14 to 24 are closed, and say what
 replaced them;
 their numbers are kept, since issues here name them.
 
@@ -184,15 +185,13 @@ their numbers are kept, since issues here name them.
     (sections 2.6.1 and 16.5,
     [muruhq/muru#153](https://github.com/muruhq/muru/issues/153)).
 
-24. **Nothing in the admin API writes a secret's value.** The admin API
-    binds a variable to a store and key, but only `muructl secret set`,
-    on the daemon's own machine, puts a value in a store, which the hub
-    cannot run. A site's own secrets wait for calls that set, remove and
-    list them
-    ([muruhq/muru#1228](https://github.com/muruhq/muru/issues/1228)),
-    and for how a project names a secret and the operator binds it
-    ([muruhq/muru#1185](https://github.com/muruhq/muru/issues/1185);
-    #62 here).
+24. **Nothing in the admin API writes a secret's value.** Closed in
+    0.1.0a43: a project names each secret it reads, the site's daemon
+    binds every name to a file store of its own that it may write, and
+    the hub sets, removes and lists a site's secrets by the application
+    and the secret's name (section 8.7, ADR 0004,
+    [muruhq/muru#1228](https://github.com/muruhq/muru/issues/1228),
+    [muruhq/muru#1185](https://github.com/muruhq/muru/issues/1185)).
 
 ## 11.3 Needed for stage 1
 

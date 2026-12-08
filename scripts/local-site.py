@@ -195,7 +195,7 @@ def up(slug: str) -> None:
         site.token_file.chmod(0o600)
 
     (site.home / "muru.toml").write_text(
-        TEMPLATE.read_text().format(listen=f"127.0.0.1:{site.port}")
+        TEMPLATE.read_text().replace("{listen}", f"127.0.0.1:{site.port}")
     )
 
     # The daemon, which goes to the background by itself and answers before
@@ -283,7 +283,7 @@ def restart(slug: str) -> None:
 
     if listening(site.port):
         (site.home / "muru.toml").write_text(
-            TEMPLATE.read_text().format(listen=f"127.0.0.1:{site.port}")
+            TEMPLATE.read_text().replace("{listen}", f"127.0.0.1:{site.port}")
         )
 
         try:

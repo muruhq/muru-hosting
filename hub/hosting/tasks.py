@@ -8,7 +8,6 @@ so that one run again goes on from the last finished step.
 from __future__ import annotations
 
 import contextlib
-import json
 import time
 from datetime import timedelta
 from typing import Any, cast
@@ -21,8 +20,8 @@ from django.tasks import task
 from django.utils import timezone
 
 from hub.hosting import archives, audit
-from hub.hosting.helper import HelperClient, HelperError
-from hub.hosting.models import APP, Deploy, Site
+from hub.hosting.helper import HelperClient, HelperError, site_document
+from hub.hosting.models import Deploy, Site
 from hub.refusals import ActionRefused
 
 # How long a release gets to build its environment and start.
@@ -485,11 +484,9 @@ def release_metadata(deploy: Deploy) -> dict[str, str]:
 
 
 def site_config(site: Site) -> str:
-    """Write the declarative document for a site's application."""
+    """Write the declarative document for a new site's application, which has no settings yet."""
 
-    data_dir = json.dumps(f"{site.site_dir.rstrip('/')}/data")
-
-    return f"[app.{APP}]\ndata_dir = {data_dir}\n"
+    return site_document(site.site_dir, {})
 
 
 def _set(deploy: Deploy, **fields: Any) -> None:

@@ -192,3 +192,94 @@ def test_a_registered_site_gets_the_hello_site_and_then_a_deploy_of_a_directory(
 
     assert not serving.HasField("restart")
     assert fetch(running_site.url) == "mine None"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_sites_own_variables_and_secrets_reach_its_next_release(
+    running_site: RunningSite, member: User, tmp_path: Path
+) -> None:
+    site = services.register_local_site(
+        member,
+        "shop",
+        running_site.helper_address,
+        running_site.token,
+        running_site.url,
+        str(running_site.site_dir),
+    )
+
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "shop"\nversion = "0"\n\n'
+        '[tool.muru]\nentrypoint = "shop:application"\n\n'
+        '[tool.muru.env]\nSTRIPE_KEY = { secret = "stripe_key" }\n'
+    )
+    (project / "shop.py").write_text(
+        "import os\n\n"
+        "def application(environ, start_response):\n"
+        "    start_response('200 OK', [('Content-Type', 'text/plain')])\n"
+        "    said = f\"{os.environ.get('GREETING')} {os.environ.get('STRIPE_KEY')}\"\n"
+        "    return [said.encode()]\n"
+    )
+
+    # A release that names a secret the site has no value for is refused
+    # before it is made, naming the secret.
+
+    refused = services.deploy_directory(site, project)
+    refused.refresh_from_db()
+
+    assert refused.state == Deploy.State.FAILED
+    assert "stripe_key" in refused.message
+
+    # The site's own settings, set through the hub, are on its application.
+
+    services.set_env(site, {"GREETING": "hello"}, actor=member)
+    services.set_secret(site, "stripe_key", "sk_test_1\n", member)
+
+    settings = services.settings_of(site, member)
+
+    assert settings.env == {"GREETING": "hello"}
+    assert [(secret.name, secret.has_value) for secret in settings.secrets] == [
+        ("stripe_key", True)
+    ]
+    assert settings.secrets[0].set_at is not None
+    assert settings.muru_version
+
+    deploy = services.deploy_directory(site, project)
+    deploy.refresh_from_db()
+
+    assert (deploy.state, deploy.message) == (Deploy.State.SERVING, "")
+    assert fetch(running_site.url) == "hello sk_test_1"
+
+    # A new value reaches the workers with a new release of the same source.
+
+    services.set_secret(site, "stripe_key", "sk_test_2", member)
+    services.set_env(site, {"GREETING": "goodbye"}, actor=member)
+
+    assert fetch(running_site.url) == "hello sk_test_1"
+
+    again = services.redeploy(site, member)
+    again.refresh_from_db()
+
+    assert (again.state, again.sha256) == (Deploy.State.SERVING, deploy.sha256)
+    assert again.release != deploy.release
+    assert fetch(running_site.url) == "goodbye sk_test_2"
+
+    # Removed, the variable is gone and the secret is named without a value.
+
+    services.set_env(site, {}, ["GREETING"], member)
+    services.remove_secret(site, "stripe_key", member)
+
+    settings = services.settings_of(site, member)
+
+    assert settings.env == {}
+    assert [(secret.name, secret.variables, secret.has_value) for secret in settings.secrets] == [
+        ("stripe_key", ["STRIPE_KEY"], False)
+    ]
+
+    # Nothing the hub recorded holds a value of the secret.
+
+    recorded = [(entry.detail, entry.message, entry.calls) for entry in site.audit_entries.all()]
+
+    assert "sk_test" not in repr(recorded)
+    assert "stripe_key" in repr(recorded)

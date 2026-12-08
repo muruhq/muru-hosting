@@ -128,6 +128,25 @@ enum Action {
         committed_only: Option<bool>,
     },
 
+    /// The site's own environment variables: show them, or set or remove some
+    Env {
+        #[command(subcommand)]
+        command: Option<EnvCommand>,
+    },
+
+    /// The site's secrets: show which have a value, or set or remove one
+    Secret {
+        #[command(subcommand)]
+        command: Option<SecretCommand>,
+    },
+
+    /// Deploy the serving release's source again, for the site's settings to reach its workers
+    Redeploy {
+        /// Return once the deploy is queued
+        #[arg(long)]
+        no_wait: bool,
+    },
+
     /// Open the site in a browser
     Open {
         /// Open the site's page on the hub in its place
@@ -337,6 +356,38 @@ pub enum RolloutCommand {
 }
 
 #[derive(Subcommand)]
+pub enum EnvCommand {
+    /// Set variables, which the site's next release takes
+    Set {
+        /// A variable, as NAME=VALUE; may be given again
+        #[arg(value_name = "NAME=VALUE", required = true)]
+        variables: Vec<String>,
+    },
+
+    /// Remove variables
+    Unset {
+        /// A variable's name; may be given again
+        #[arg(value_name = "NAME", required = true)]
+        names: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum SecretCommand {
+    /// Give a secret a value, read from standard input and never shown again
+    Set {
+        /// The secret's name, as the project names it, such as stripe_key
+        name: String,
+    },
+
+    /// Remove a secret's value
+    Remove {
+        /// The secret's name
+        name: String,
+    },
+}
+
+#[derive(Subcommand)]
 pub enum DeclaredCommand {
     /// List the commands, with what each takes
     List,
@@ -383,6 +434,9 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
             traffic,
             committed_only,
         } => commands::site_policy(&context, traffic, committed_only),
+        Action::Env { command } => commands::site_env(&context, command),
+        Action::Secret { command } => commands::site_secret(&context, command),
+        Action::Redeploy { no_wait } => commands::redeploy(&context, no_wait),
         Action::Open { hub_page } => commands::open(&context, hub_page),
         Action::Release {
             command: ReleaseCommand::List,

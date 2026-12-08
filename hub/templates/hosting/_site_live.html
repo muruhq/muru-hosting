@@ -14,7 +14,7 @@
   <dd>{{ site.group.name }}</dd>
   {% endif %}
   <dt>You are</dt>
-  <dd>{{ roles|join:", " }}{% if may_manage_access %} · <a href="{% url 'site-access' site.owner.get_username site.name %}">Who is on the site</a>{% endif %}{% if may_operate %} · <a href="{% url 'site-tokens' site.owner.get_username site.name %}">Deploy tokens</a>{% endif %}</dd>
+  <dd>{{ roles|join:", " }}{% if may_manage_access %} · <a href="{% url 'site-access' site.owner.get_username site.name %}">Who is on the site</a>{% endif %}{% if may_operate %} · <a href="{% url 'site-settings' site.owner.get_username site.name %}">Variables and secrets</a> · <a href="{% url 'site-tokens' site.owner.get_username site.name %}">Deploy tokens</a>{% endif %}</dd>
   {% if live.current_release %}
   <dt>Serving</dt>
   <dd>Release {{ live.current_release }}</dd>

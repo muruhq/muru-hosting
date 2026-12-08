@@ -43,6 +43,7 @@ READING = frozenset(
         "TailCommandRun",
         "ListConditions",
         "ListStoredSources",
+        "ListSecrets",
     }
 )
 
@@ -70,6 +71,8 @@ CHANGING = frozenset(
         "CancelRestart",
         "Debug",
         "StoreSource",
+        "SetSecret",
+        "RemoveSecret",
     }
 )
 
@@ -105,5 +108,21 @@ def refusal(method: str, request: bytes) -> str | None:
 
         if debug.op not in DEBUG_OPERATIONS:
             return f"Debug is allowed for {', '.join(sorted(DEBUG_OPERATIONS))} only"
+
+    # A secret by the application and the name its project gives it, never
+    # by a store and key, so the hub reaches no store but the one the
+    # daemon's own file binds a site's secrets to.
+
+    if method in {"SetSecret", "RemoveSecret"}:
+        message = (
+            admin_pb2.SetSecretRequest if method == "SetSecret" else admin_pb2.RemoveSecretRequest
+        )
+
+        if message.FromString(request).WhichOneof("target") != "named":
+            return f"{method} is allowed for an application's secret only, by its name"
+
+    if method == "ListSecrets":
+        if admin_pb2.ListSecretsRequest.FromString(request).WhichOneof("scope") != "app":
+            return "ListSecrets is allowed for an application's secrets only"
 
     return None

@@ -22,10 +22,6 @@ this list in the same change.
 - Scale to zero for idle sites, such as a student's between terms,
   against the cold start of a preloaded application.
 
-- Secrets for a site's own settings, such as API keys: Muru's secret store
-  in the daemon, set through the hub, or Kubernetes Secrets given to the
-  daemon's environment.
-
 - Whether the web Deployment reads pod status directly with a read-only
   role, or only through the jobs' records (section 2.5).
 

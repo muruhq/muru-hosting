@@ -717,6 +717,93 @@ def maintenance(request: HttpRequest, token: Token, owner: str, name: str) -> Ht
     return _said(services.set_maintenance(_site(token, owner, name), turned, _person(token)))
 
 
+@endpoint("GET")
+def site_settings(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Give a site's own settings as a release made now would take them.
+
+    They are the variables set on the site, the secrets its releases name
+    or that were given a value, each with whether it has one and never the
+    value, and the Muru the site runs.
+    """
+
+    found = services.settings_of(_site(token, owner, name), _person(token))
+
+    return JsonResponse(
+        {
+            "env": found.env,
+            "secrets": [
+                {
+                    "name": secret.name,
+                    "variables": secret.variables,
+                    "set": secret.has_value,
+                    "set_at": secret.set_at.isoformat() if secret.set_at else None,
+                }
+                for secret in found.secrets
+            ],
+            "muru": found.muru_version,
+        }
+    )
+
+
+@endpoint("POST")
+def env(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Set some of a site's own environment variables and remove others.
+
+    The JSON gives `set`, an object of names and values, and `unset`, a
+    list of names.
+    """
+
+    given = _given(request)
+    setting, unset = given.get("set", {}), given.get("unset", [])
+
+    if not isinstance(setting, dict) or not all(
+        isinstance(value, str) for value in setting.values()
+    ):
+        raise services.ActionRefused("Give set as an object of names and their values, as text.")
+
+    if not isinstance(unset, list) or not all(isinstance(item, str) for item in unset):
+        raise services.ActionRefused("Give unset as a list of names.")
+
+    return _said(services.set_env(_site(token, owner, name), setting, unset, _person(token)))
+
+
+@endpoint("POST")
+def secret(request: HttpRequest, token: Token, owner: str, name: str, secret: str) -> HttpResponse:
+    """Give one of a site's secrets the value in the JSON's `value`, never to be shown again."""
+
+    value = _given(request).get("value")
+
+    if not isinstance(value, str):
+        raise services.ActionRefused("Give value as text.")
+
+    return _said(services.set_secret(_site(token, owner, name), secret, value, _person(token)))
+
+
+@endpoint("POST")
+def secret_remove(
+    request: HttpRequest, token: Token, owner: str, name: str, secret: str
+) -> HttpResponse:
+    """Remove the value of one of a site's secrets."""
+
+    return _said(services.remove_secret(_site(token, owner, name), secret, _person(token)))
+
+
+@endpoint("POST")
+def redeploy(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
+    """Deploy the source of the serving release again, as a new release.
+
+    It is how a change to the site's own settings reaches its workers. The
+    answer is the deploy, queued, and where to follow it, as an upload's is.
+    """
+
+    made = services.redeploy(_site(token, owner, name), _person(token))
+
+    response = JsonResponse(deploy_json(made, request), status=202)
+    response["Location"] = _url(request, "api-deploy", owner, name, made.pk)
+
+    return response
+
+
 @endpoint("POST")
 def releases_prune(request: HttpRequest, token: Token, owner: str, name: str) -> HttpResponse:
     """Remove a site's old releases and unused sources, or with `dry_run` say what would go."""

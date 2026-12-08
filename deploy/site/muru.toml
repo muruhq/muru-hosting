@@ -25,5 +25,19 @@ request_deadline = "5m"
 body_idle_timeout = "60s"
 response_idle_timeout = "5m"
 
+# A site's own secrets (specification section 8.7). The daemon keeps their
+# values in a file store of its own, which only it reads and which the hub
+# fills through the admin API, never knowing a store or a key: a secret the
+# site's project names is found under the application's name and the
+# secret's.
+
+[secrets.store.site]
+kind = "file"
+writable = true
+
+[secrets.default]
+store = "site"
+key = "${app:name}.${secret:name}"
+
 [[listener]]
 address = "{listen}"

@@ -346,3 +346,49 @@ them is a prune.
 
 - **What is not removed:** the hub's own copy of each uploaded archive
   (#25) and the rows of the deploys (#73).
+
+## 8.7 A site's own variables and secrets
+
+What belongs to the place an application runs, such as a database's
+address or an API key, is set on the site and not in the project: its
+environment variables and its secrets. A member sets and removes them
+on the site's page of variables and secrets, through the API and with
+the command line tool (section 16.6), and each change is an audit entry
+that names the variable or the secret and never a value (ADR 0004).
+
+- **A variable is kept on the site's application in Muru,** so every
+  release takes it, beneath what the release is given itself. The
+  application belongs to the document the hub applies for the site
+  (section 3.2), and Muru refuses `SetAppSettings` for an application a
+  document declares, so the hub states the variables in the document's
+  `[app.site.env]` table and applies it again: it reads those the
+  application has (`GetApp`), makes the change and applies the whole
+  table. A member reads a variable's value; a viewer reads none of a
+  site's settings.
+
+- **A secret is one the project names,** as `STRIPE_KEY = { secret =
+  "stripe_key" }` in its `[tool.muru.env]` table, or in the `env` of a
+  command or a service. A secret the project does not name is delivered
+  to nothing. The site's daemon keeps the value in a file store of its
+  own (section 3.2), and the hub names the application and the secret,
+  never a store or a key (`SetSecret`, `RemoveSecret`, `ListSecrets`).
+  The value is never given back by any call, shown on any page or kept
+  by the hub.
+
+- **A release that names a secret with no value is refused** by the
+  daemon when the deploy is planned, before a release is made, and the
+  deploy fails saying which. The command line tool asks first and sends
+  nothing (section 16.5).
+
+- **A change reaches the workers with the next release.** Muru reads a
+  release's variables and secrets when its host starts, and a restart
+  of the workers does not read them again. The hub therefore offers to
+  deploy the serving release's source again, on the page, as `POST
+  /redeploy` and as `muructl hosting redeploy`: a new release of the
+  same archive, with the environment the hub gave the first, the usual
+  drain, the release before it to roll back to, and the site's deploy
+  policy applied. It needs the archive, which the hub keeps (#25).
+
+- **A site made before this** has a daemon whose file names no store:
+  `just site-restart` writes the file again and restarts the daemon on
+  it.

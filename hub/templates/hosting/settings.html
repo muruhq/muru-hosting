@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Variables and secrets of {{ site.slug }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{% url 'home' %}">Sites</a> / <a href="{% url 'site' site.owner.get_username site.name %}">{{ site.slug }}</a> /</p>
+<h1>Variables and secrets of {{ site.slug }}</h1>
+<p>What belongs to the place the site runs, such as a database's address or an API key, is set here and not in the project. A release reads its variables and secrets when it starts, so a change reaches the site's workers with the next release.</p>
+<form method="post" action="{% url 'site-redeploy' site.owner.get_username site.name %}" data-confirm="Deploy the serving release's source again, as a new release?">
+  {% csrf_token %}
+  <button type="submit" class="quiet">Deploy the serving release again</button>
+</form>
+{% if error %}
+<p class="error" role="alert">{{ error }}</p>
+{% else %}
+
+<h2>Environment variables</h2>
+<div class="scroll">
+<table>
+  <thead>
+    <tr><th>Name</th><th>Value</th><th><span class="visually-hidden">Actions</span></th></tr>
+  </thead>
+  <tbody>
+    {% for variable, value in settings.env.items %}
+    <tr>
+      <td><code>{{ variable }}</code></td>
+      <td><code>{{ value }}</code></td>
+      <td>
+        <form method="post" action="{% url 'site-env-remove' site.owner.get_username site.name variable %}" data-confirm="Remove {{ variable }} from {{ site.slug }}?">
+          {% csrf_token %}
+          <button type="submit" class="link">Remove</button>
+        </form>
+      </td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="3" class="muted">The site has no variables of its own.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<form method="post" action="{% url 'site-env-set' site.owner.get_username site.name %}" class="card row">
+  {% csrf_token %}
+  <div>
+    <label for="env-name">Name</label>
+    <input type="text" id="env-name" name="name" required maxlength="128" pattern="[A-Za-z_][A-Za-z0-9_]*" autocomplete="off" spellcheck="false" placeholder="DATABASE_URL">
+  </div>
+  <div class="grow">
+    <label for="env-value">Value</label>
+    <input type="text" id="env-value" name="value" autocomplete="off" spellcheck="false">
+  </div>
+  <button type="submit">Set the variable</button>
+  <p class="muted small check">Setting a name the site has replaces its value. Whoever may change the site reads a variable's value here: keep what must not be read as a secret.</p>
+</form>
+
+<h2>Secrets</h2>
+<p>A secret is one the project names for a variable, as <code>STRIPE_KEY = { secret = "stripe_key" }</code> in its <code>[tool.muru.env]</code> table. Its value is kept by the site and is not shown again, here or anywhere else. A deploy whose project names a secret that has no value is refused.</p>
+<div class="scroll">
+<table>
+  <thead>
+    <tr><th>Name</th><th>Read as</th><th>Value</th><th><span class="visually-hidden">Actions</span></th></tr>
+  </thead>
+  <tbody>
+    {% for secret in settings.secrets %}
+    <tr>
+      <td><code>{{ secret.name }}</code></td>
+      <td>{% for variable in secret.variables %}<code>{{ variable }}</code>{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">No release names it</span>{% endfor %}</td>
+      <td>{% if secret.has_value %}Set{% if secret.set_at %} {{ secret.set_at|date:"j M Y H:i" }} UTC{% endif %}{% else %}<span class="state state-failed">Not set</span>{% endif %}</td>
+      <td>
+        {% if secret.has_value %}
+        <form method="post" action="{% url 'site-secret-remove' site.owner.get_username site.name secret.name %}" data-confirm="Remove the value of {{ secret.name }} from {{ site.slug }}?">
+          {% csrf_token %}
+          <button type="submit" class="link">Remove</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="4" class="muted">The site has no secrets.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<form method="post" action="{% url 'site-secret-set' site.owner.get_username site.name %}" class="card row">
+  {% csrf_token %}
+  <div>
+    <label for="secret-name">Name</label>
+    <input type="text" id="secret-name" name="name" required maxlength="64" pattern="[a-z][a-z0-9_]*" autocomplete="off" spellcheck="false" placeholder="stripe_key">
+  </div>
+  <div class="grow">
+    <label for="secret-value">Value</label>
+    <input type="password" id="secret-value" name="value" required autocomplete="new-password">
+  </div>
+  <button type="submit">Set the secret</button>
+  <p class="muted small check">Setting a secret that has a value replaces it. The name is the project's own, in lower case.</p>
+</form>
+{% endif %}
+<script src="{% static 'hub/confirm.js' %}" defer></script>
+{% endblock %}

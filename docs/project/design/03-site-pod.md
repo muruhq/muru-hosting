@@ -83,6 +83,12 @@ A ConfigMap holds the daemon's file:
   deploy says which were (section 8.3.1). They are the platform's, the
   same for every site; caps that follow a site's plan are #21;
 
+- a file secret store, `site`, that the daemon may write
+  (`writable = true`), and `[secrets.default]`, which keeps each secret
+  a project names in it under the application's name and the secret's.
+  The store is in the daemon's state directory, readable by the daemon
+  alone, and the hub fills it through the admin API (section 8.7).
+
 The file is written from `deploy/site/muru.toml`, which a site on a laptop
 uses too (section 15.3).
 
@@ -92,7 +98,10 @@ What concerns the site's application is applied by the hub with
 - the application's table, with `data_dir = '/srv/site/data'`, so the
   data directory is on the claim that stage 1 shares. The daemon's own
   file refuses an application's table: the daemon's configuration and
-  what is deployed to it are separate files in Muru;
+  what is deployed to it are separate files in Muru. The document names
+  no deployment, so Muru keeps the application in a deployment of its
+  own name. The site's own environment variables are a table of the
+  same document, applied again whenever they change (section 8.7);
 
 - hosts and routes, since they change with a site's domains.
 

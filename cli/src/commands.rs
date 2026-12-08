@@ -1,7 +1,7 @@
 //! What each command does: settle the hub and the site, call the hub, and say what came of it.
 
 use std::env;
-use std::io::{self, BufRead, IsTerminal};
+use std::io::{self, BufRead, IsTerminal, Read};
 use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -13,7 +13,7 @@ use crate::api::{self, Api, Refusal, Unreachable};
 use crate::config::{self, Given, Project, Resolved};
 use crate::credentials;
 use crate::muru::{self, Muructl};
-use crate::{DeclaredCommand, DeployArgs, Global, RolloutCommand, exit};
+use crate::{DeclaredCommand, DeployArgs, EnvCommand, Global, RolloutCommand, SecretCommand, exit};
 
 /// What every command starts from: the project, and what it acts on.
 pub struct Context {
@@ -602,6 +602,24 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
         eprintln!("warning: the site runs Muru {theirs} and the muructl here is {ours}");
     }
 
+    // A release that names a secret the site has no value for is refused
+    // by the site's daemon, which is known here before anything is sent.
+
+    let lacking = lacking_secrets(&api, &site_path, &project)?;
+
+    for (secret, variables) in &lacking {
+        eprintln!(
+            "{}: the site has no value for the secret {secret} ({}): set it with `muructl \
+             hosting secret set {secret}`",
+            if arguments.dry_run { "warning" } else { "error" },
+            variables.join(", ")
+        );
+    }
+
+    if !lacking.is_empty() && !arguments.dry_run {
+        bail!("the site would refuse the release, which names a secret that has no value");
+    }
+
     // The archive is muructl's, written to a file that goes when this
     // returns, and is sent as it is: its digest is the one `muructl source
     // pack` gives for the same files anywhere.
@@ -705,6 +723,7 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
             "before_traffic": policy.before_traffic,
             "site_muru": theirs,
             "muru": ours,
+            "secrets_lacking": lacking.iter().map(|(secret, _)| secret).collect::<Vec<_>>(),
         });
 
         if !context.print_json(&would) {
@@ -714,27 +733,46 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
         return Ok(0);
     }
 
-    let mut made = api.upload(&format!("{site_path}/deploys?{}", api::query(&asked)), &archive)?;
+    let made = api.upload(&format!("{site_path}/deploys?{}", api::query(&asked)), &archive)?;
 
+    follow_to_end(
+        context,
+        &api,
+        &site_path,
+        text(&site, "address"),
+        made,
+        arguments.no_wait,
+    )
+}
+
+/// Say that a deploy is queued, follow it to its end unless asked not to, and say how it ended.
+fn follow_to_end(
+    context: &Context,
+    api: &Api,
+    site_path: &str,
+    address: &str,
+    mut made: Value,
+    no_wait: bool,
+) -> Result<u8> {
     eprintln!("deploy {} is queued", made["id"]);
 
     if !text(&made, "policy").is_empty() {
         eprintln!("policy: {}", text(&made, "policy"));
     }
 
-    if arguments.no_wait {
+    if no_wait {
         context.print_json(&made);
 
         return Ok(0);
     }
 
-    made = follow_deploy(&api, &made)?;
+    made = follow_deploy(api, &made)?;
     context.print_json(&made);
 
     match text(&made, "state") {
         "serving" => {
             if !context.global.json {
-                match text(&site, "address") {
+                match address {
                     "" => println!("Release {} is serving.", text(&made, "release")),
                     address => println!("Release {} is serving at {address}", text(&made, "release")),
                 }
@@ -753,7 +791,7 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
 
             Ok(0)
         }
-        "canary" => follow_canary(context, &api, &site_path, text(&made, "release")),
+        "canary" => follow_canary(context, api, site_path, text(&made, "release")),
         "approval" => {
             if !context.global.json {
                 println!(
@@ -780,6 +818,97 @@ pub fn deploy(context: &Context, arguments: &DeployArgs) -> Result<u8> {
             Ok(exit::NOT_STARTED)
         }
     }
+}
+
+/// Deploy the source of the serving release again, as a new release, and follow it.
+///
+/// A release reads the site's variables and secrets when it starts, so
+/// this is how a change to them reaches the site's workers.
+pub fn redeploy(context: &Context, no_wait: bool) -> Result<u8> {
+    let api = context.api()?;
+    let site_path = context.site_path("")?;
+
+    context.announce();
+
+    let site = api.get(&site_path)?;
+    let made = api.post(&format!("{site_path}/redeploy"), None)?;
+
+    follow_to_end(context, &api, &site_path, text(&site, "address"), made, no_wait)
+}
+
+/// Name each secret a project's settings read, with the variables that take it.
+///
+/// A variable names a secret as `{ secret = "NAME" }`, in the project's own
+/// `env` table and in that of each command and service it declares.
+fn secrets_named(settings: &Value) -> Vec<(String, Vec<String>)> {
+    let mut named = std::collections::BTreeMap::<String, Vec<String>>::new();
+    let mut tables = vec![&settings["env"]];
+
+    for kind in ["commands", "services"] {
+        if let Some(declared) = settings[kind].as_object() {
+            tables.extend(declared.values().map(|one| &one["env"]));
+        }
+    }
+
+    for table in tables {
+        let Some(table) = table.as_object() else {
+            continue;
+        };
+
+        for (variable, value) in table {
+            if let Some(secret) = value["secret"].as_str() {
+                let variables = named.entry(secret.to_string()).or_default();
+
+                if !variables.contains(variable) {
+                    variables.push(variable.clone());
+                }
+            }
+        }
+    }
+
+    named.into_iter().collect()
+}
+
+/// Find the secrets the project names that the site has no value for.
+///
+/// A project that names none asks the hub nothing. A token that may not
+/// read the site's settings, as a deploy token may not, leaves it to the
+/// site's daemon to refuse the release.
+fn lacking_secrets(api: &Api, site_path: &str, project: &Value) -> Result<Vec<(String, Vec<String>)>> {
+    let named = secrets_named(&project["settings"]);
+
+    if named.is_empty() {
+        return Ok(named);
+    }
+
+    let settings = match api.get(&format!("{site_path}/settings")) {
+        Ok(settings) => settings,
+        Err(error)
+            if error
+                .downcast_ref::<Refusal>()
+                .is_some_and(|refusal| refusal.status == 403) =>
+        {
+            eprintln!("secrets: not compared with the site's, which this token does not read");
+
+            return Ok(Vec::new());
+        }
+        Err(error) => return Err(error),
+    };
+    let set: Vec<&str> = settings["secrets"]
+        .as_array()
+        .map(|secrets| {
+            secrets
+                .iter()
+                .filter(|secret| secret["set"].as_bool() == Some(true))
+                .map(|secret| text(secret, "name"))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    Ok(named
+        .into_iter()
+        .filter(|(secret, _)| !set.contains(&secret.as_str()))
+        .collect())
 }
 
 fn show_step(deploy: &Value, seen: &mut (String, String)) {
@@ -1112,6 +1241,150 @@ pub fn site_policy(context: &Context, traffic: Option<String>, committed_only: O
     Ok(0)
 }
 
+/// Split what was given as NAME=VALUE into the two.
+fn pair(given: &str) -> Result<(&str, &str)> {
+    given
+        .split_once('=')
+        .filter(|(name, _)| !name.is_empty())
+        .ok_or_else(|| anyhow!("give a variable as NAME=VALUE, not {given:?}"))
+}
+
+/// Show the site's own environment variables, or set or remove some.
+pub fn site_env(context: &Context, command: Option<EnvCommand>) -> Result<u8> {
+    let given = match command {
+        None => {
+            let settings = context.api()?.get(&context.site_path("/settings")?)?;
+
+            if context.print_json(&settings["env"]) {
+                return Ok(0);
+            }
+
+            match settings["env"].as_object() {
+                Some(env) if !env.is_empty() => {
+                    for (name, value) in env {
+                        println!("{name}={}", value.as_str().unwrap_or_default());
+                    }
+                }
+                _ => println!("The site has no variables of its own."),
+            }
+
+            return Ok(0);
+        }
+        Some(EnvCommand::Set { variables }) => {
+            let mut set = serde_json::Map::new();
+
+            for variable in &variables {
+                let (name, value) = pair(variable)?;
+                set.insert(name.to_string(), json!(value));
+            }
+
+            json!({"set": set})
+        }
+        Some(EnvCommand::Unset { names }) => json!({"unset": names}),
+    };
+
+    act(context, "/env", Some(&given))
+}
+
+/// Read a secret's value from standard input, without showing it where that is a terminal.
+fn read_secret(name: &str) -> Result<String> {
+    let stdin = io::stdin();
+    let typed = stdin.is_terminal();
+
+    // A terminal is asked not to show what is typed, where `stty` is there
+    // to ask; a pipe or a file is read as it is.
+
+    let hidden = typed
+        && Command::new("stty")
+            .arg("-echo")
+            .status()
+            .is_ok_and(|status| status.success());
+
+    if typed {
+        eprint!("The value of {name}: ");
+    }
+
+    let mut value = String::new();
+    let read = if typed {
+        stdin.lock().read_line(&mut value)
+    } else {
+        stdin.lock().take(1024 * 1024).read_to_string(&mut value)
+    };
+
+    if hidden {
+        let _ = Command::new("stty").arg("echo").status();
+        eprintln!();
+    }
+
+    read.context("reading the secret's value from standard input")?;
+
+    Ok(value.trim_end_matches(['\r', '\n']).to_string())
+}
+
+/// Show the site's secrets, never their values, or set or remove one.
+pub fn site_secret(context: &Context, command: Option<SecretCommand>) -> Result<u8> {
+    match command {
+        None => {
+            let settings = context.api()?.get(&context.site_path("/settings")?)?;
+
+            if context.print_json(&settings["secrets"]) {
+                return Ok(0);
+            }
+
+            let rows: Vec<Vec<String>> = settings["secrets"]
+                .as_array()
+                .map(|secrets| {
+                    secrets
+                        .iter()
+                        .map(|secret| {
+                            let variables: Vec<&str> = secret["variables"]
+                                .as_array()
+                                .map(|names| names.iter().filter_map(Value::as_str).collect())
+                                .unwrap_or_default();
+                            let value = match (secret["set"].as_bool(), text(secret, "set_at")) {
+                                (Some(true), "") => "set".to_string(),
+                                (Some(true), at) => format!("set {at}"),
+                                _ => "not set".to_string(),
+                            };
+
+                            vec![text(secret, "name").to_string(), variables.join(" "), value]
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            if rows.is_empty() {
+                println!("The site has no secrets.");
+            } else {
+                table(&["SECRET", "READ AS", "VALUE"], &rows);
+            }
+
+            Ok(0)
+        }
+        Some(SecretCommand::Set { name }) => {
+            // The site is settled before the value is asked for.
+
+            context.api()?;
+            context.site()?;
+
+            let value = read_secret(&name)?;
+
+            if value.is_empty() {
+                bail!("no value was given for the secret {name}");
+            }
+
+            act(
+                context,
+                &format!("/secrets/{}", api::encode(&name)),
+                Some(&json!({"value": value})),
+            )
+        }
+        Some(SecretCommand::Remove { name }) => {
+            act(context, &format!("/secrets/{}/remove", api::encode(&name)), None)
+        }
+    }
+}
+
 /// Show the site's rollout, start a canary, or control one.
 pub fn rollout(context: &Context, command: Option<RolloutCommand>) -> Result<u8> {
     match command {
@@ -1373,5 +1646,39 @@ mod tests {
         assert_eq!(when(&json!("1796271559744")), "2026-12-03 04:19:19");
         assert_eq!(when(&json!(951782400000_i64)), "2000-02-29 00:00:00");
         assert_eq!(when(&Value::Null), "");
+    }
+
+    #[test]
+    fn the_secrets_a_project_names_are_found_wherever_it_names_them() {
+        let settings = json!({
+            "env": {
+                "PLAIN": "x",
+                "STRIPE_KEY": {"secret": "stripe_key"},
+                "API_KEY": {"secret": "api_key", "as": "file"},
+            },
+            "commands": {"migrate": {"env": {"ADMIN_KEY": {"secret": "api_key"}}}},
+            "services": {"jobs": {"env": {"STRIPE_KEY": {"secret": "stripe_key"}}}},
+        });
+
+        assert_eq!(
+            secrets_named(&settings),
+            vec![
+                (
+                    "api_key".to_string(),
+                    vec!["API_KEY".to_string(), "ADMIN_KEY".to_string()]
+                ),
+                ("stripe_key".to_string(), vec!["STRIPE_KEY".to_string()]),
+            ]
+        );
+        assert!(secrets_named(&json!({"entrypoint": "shop:app"})).is_empty());
+    }
+
+    #[test]
+    fn a_variable_is_given_as_a_name_and_a_value() {
+        assert_eq!(pair("A=1").unwrap(), ("A", "1"));
+        assert_eq!(pair("A=").unwrap(), ("A", ""));
+        assert_eq!(pair("A=b=c").unwrap(), ("A", "b=c"));
+        assert!(pair("A").is_err());
+        assert!(pair("=1").is_err());
     }
 }

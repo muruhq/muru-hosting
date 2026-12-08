@@ -739,3 +739,113 @@ def test_a_site_is_operated_from_the_tool(
     actions = set(done.values_list("action", flat=True))
 
     assert {"promote", "roll-back", "restart"} <= actions, actions
+
+
+def test_a_sites_variables_and_secrets_are_set_from_the_tool(
+    signed_in: Tool, site: Site, project: Path, helper: HelperClient
+) -> None:
+    helper.app.returns(  # type: ignore[attr-defined]
+        admin_pb2.App(
+            name="site",
+            current_release="r1",
+            settings=admin_pb2.AppSettings(
+                env=[admin_pb2.EnvEntry(name="DATABASE_URL", value="postgres://db/shop")]
+            ),
+        )
+    )
+    unset = admin_pb2.Secret(
+        store="site",
+        key="site.stripe_key",
+        has_value=False,
+        uses=[admin_pb2.SecretUse(app="site", secret="stripe_key", variables=["STRIPE_KEY"])],
+    )
+    helper.secrets.returns([unset])  # type: ignore[attr-defined]
+
+    assert signed_in.run("env").out == "DATABASE_URL=postgres://db/shop\n"
+
+    changed = signed_in.run("env", "set", "MAIL_HOST=smtp.example", "EMPTY=")
+
+    assert changed.status == 0, changed.err
+    assert "Set EMPTY and MAIL_HOST." in changed.out
+
+    # The site's document states the variable it had beside the new ones,
+    # and the audit log keeps their names alone.
+
+    stated = AuditEntry.objects.get(action="env").calls[0]["arguments"]["env"]
+
+    assert stated == {"DATABASE_URL": "***", "EMPTY": "***", "MAIL_HOST": "***"}
+    assert "Removed DATABASE_URL." in signed_in.run("env", "unset", "DATABASE_URL").out
+    assert "give a variable as NAME=VALUE" in signed_in.run("env", "set", "MAIL_HOST").err
+    assert signed_in.run("env", "set").status == 2
+
+    listed = signed_in.run("secret")
+
+    assert listed.status == 0, listed.err
+    assert "stripe_key" in listed.out
+    assert "STRIPE_KEY" in listed.out
+    assert "not set" in listed.out
+
+    # A project that names a secret the site has no value for is not sent,
+    # and a dry run says which the site lacks.
+
+    with (project / "pyproject.toml").open("a") as file:
+        file.write('\n[tool.muru.env]\nSTRIPE_KEY = { secret = "stripe_key" }\n')
+
+    before = Deploy.objects.count()
+    refused = signed_in.run("-C", str(project), "deploy", "--no-check")
+
+    assert refused.status == 1
+    assert "error: the site has no value for the secret stripe_key (STRIPE_KEY)" in refused.err
+    assert "`muructl hosting secret set stripe_key`" in refused.err
+    assert Deploy.objects.count() == before
+
+    dry = signed_in.run("-C", str(project), "deploy", "--no-check", "--dry-run", "--json")
+
+    assert dry.status == 0, dry.err
+    assert dry.json["secrets_lacking"] == ["stripe_key"]
+
+    # The value is read from standard input, and is in nothing the tool says.
+
+    kept = signed_in.run("secret", "set", "stripe_key", given="sk_live_hunter2\n")
+
+    assert kept.status == 0, kept.err
+    assert "The secret stripe_key is set." in kept.out
+    assert "hunter2" not in kept.out + kept.err
+    assert AuditEntry.objects.get(action="secret-set").calls[0]["arguments"] == {
+        "name": "stripe_key",
+        "value": "***",
+    }
+    assert "no value was given" in signed_in.run("secret", "set", "stripe_key").err
+
+    # With its value set, the project deploys, and the serving release's
+    # source is deployed again for a later change to reach the workers.
+
+    helper.secrets.returns(  # type: ignore[attr-defined]
+        [admin_pb2.Secret(store="site", key="site.stripe_key", has_value=True, uses=unset.uses)]
+    )
+    helper.plan_deploy.returns(admin_pb2.DeployPlan(release="r2"))  # type: ignore[attr-defined]
+    helper.wait_release.returns(  # type: ignore[attr-defined]
+        admin_pb2.Release(id="r2", state="ready", serving=True)
+    )
+
+    deployed = signed_in.run("-C", str(project), "deploy", "--no-check")
+
+    assert deployed.status == 0, deployed.err
+    assert "Release r2 is serving" in deployed.out
+
+    helper.app.returns(admin_pb2.App(name="site", current_release="r2"))  # type: ignore[attr-defined]
+    helper.plan_deploy.returns(admin_pb2.DeployPlan(release="r3"))  # type: ignore[attr-defined]
+    helper.wait_release.returns(  # type: ignore[attr-defined]
+        admin_pb2.Release(id="r3", state="ready", serving=True)
+    )
+
+    again = signed_in.run("redeploy")
+
+    assert again.status == 0, again.err
+    assert "Release r3 is serving" in again.out
+    assert Deploy.objects.latest("pk").description == "Release r2 again"
+
+    removed = signed_in.run("secret", "remove", "stripe_key")
+
+    assert removed.status == 0, removed.err
+    assert "The secret stripe_key has no value now." in removed.out

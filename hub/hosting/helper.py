@@ -7,6 +7,7 @@ Muru's admin listener replaces the helper, only the address changes.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Iterator
 from types import TracebackType
 from typing import Self
@@ -52,6 +53,9 @@ CHANGES = {
     "control_rollout": "muru.admin.v1.Admin/{action}Rollout",
     "run_command": "muru.admin.v1.Admin/RunCommand",
     "stop_command_run": "muru.admin.v1.Admin/StopCommandRun",
+    "set_env": "muru.admin.v1.Admin/ApplyConfig",
+    "set_secret": "muru.admin.v1.Admin/SetSecret",
+    "remove_secret": "muru.admin.v1.Admin/RemoveSecret",
 }
 
 
@@ -64,6 +68,33 @@ def call_name(method: str, arguments: dict[str, object]) -> str | None:
         return None
 
     return name.format(action=str(arguments.get("action", "")).capitalize())
+
+
+def site_document(site_dir: str, env: dict[str, str]) -> str:
+    """Write the declarative document for a site's application.
+
+    It states the application's data directory, on the site's own directory
+    where it outlives the daemon's state (specification section 3.2), and
+    the site's own environment variables (section 8.7). It names no
+    deployment, so the daemon keeps it as the application's own.
+    """
+
+    lines = [f"[app.{APP}]"]
+
+    if site_dir:
+        lines.append(f"data_dir = {_toml(site_dir.rstrip('/') + '/data')}")
+
+    if env:
+        lines += ["", f"[app.{APP}.env]"]
+        lines += [f"{name} = {_toml(value)}" for name, value in sorted(env.items())]
+
+    return "\n".join(lines) + "\n"
+
+
+def _toml(text: str) -> str:
+    """Write text as a TOML basic string."""
+
+    return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
 class HelperError(Exception):
@@ -297,6 +328,72 @@ class HelperClient:
             raise HelperError("reading the site's application", error) from error
 
         return found
+
+    @observed(label="helper.set_env", category="external", capture="none")
+    def set_env(self, site_dir: str, env: dict[str, str]) -> admin_pb2.ConfigReport:
+        """State the site's own environment variables, all of them, by applying its document.
+
+        The site's application belongs to the document the hub applies, so
+        its settings are changed there and nowhere else: the daemon refuses
+        `SetAppSettings` for an application a file declares. Every release
+        made after the change takes the variables.
+        """
+
+        try:
+            report: admin_pb2.ConfigReport = self._admin.ApplyConfig(
+                admin_pb2.ApplyConfigRequest(document=site_document(site_dir, env)),
+                metadata=self._metadata,
+                timeout=TIMEOUT,
+            )
+        except grpc.RpcError as error:
+            raise HelperError("setting the site's environment", error) from error
+
+        return report
+
+    @observed(label="helper.secrets", category="external", capture="none")
+    def secrets(self) -> list[admin_pb2.Secret]:
+        """List the site's secrets, each with whether it has a value and never the value."""
+
+        try:
+            listed: admin_pb2.ListSecretsResponse = self._admin.ListSecrets(
+                admin_pb2.ListSecretsRequest(app=APP), metadata=self._metadata, timeout=TIMEOUT
+            )
+        except grpc.RpcError as error:
+            raise HelperError("listing the site's secrets", error) from error
+
+        return list(listed.secrets)
+
+    @observed(label="helper.set_secret", category="external", capture="none")
+    def set_secret(self, name: str, value: str) -> admin_pb2.Secret:
+        """Give one of the site's secrets a value, by the name the site's project gives it."""
+
+        try:
+            secret: admin_pb2.Secret = self._admin.SetSecret(
+                admin_pb2.SetSecretRequest(
+                    named=admin_pb2.NamedSecret(app=APP, secret=name), value=value
+                ),
+                metadata=self._metadata,
+                timeout=TIMEOUT,
+            )
+        except grpc.RpcError as error:
+            raise HelperError(f"setting the secret {name}", error) from error
+
+        return secret
+
+    @observed(label="helper.remove_secret", category="external", capture="none")
+    def remove_secret(self, name: str) -> admin_pb2.Secret:
+        """Remove the value of one of the site's secrets."""
+
+        try:
+            secret: admin_pb2.Secret = self._admin.RemoveSecret(
+                admin_pb2.RemoveSecretRequest(named=admin_pb2.NamedSecret(app=APP, secret=name)),
+                metadata=self._metadata,
+                timeout=TIMEOUT,
+            )
+        except grpc.RpcError as error:
+            raise HelperError(f"removing the secret {name}", error) from error
+
+        return secret
 
     @observed(label="helper.drain", category="external", capture="none")
     def drain(self, release: str) -> admin_pb2.Release:

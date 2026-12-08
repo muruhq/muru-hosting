@@ -79,8 +79,8 @@ def redact(arguments: dict[str, Any], secret: Container[str] = ()) -> dict[str, 
 
     A command's inputs lose the values of those the command declares
     secret. An environment keeps its names alone, since any of its values
-    may be a secret, and a source archive is recorded by its size and
-    digest, never its bytes.
+    may be a secret, a secret keeps its name and never its value, and a
+    source archive is recorded by its size and digest, never its bytes.
     """
 
     kept: dict[str, Any] = {}
@@ -92,6 +92,8 @@ def redact(arguments: dict[str, Any], secret: Container[str] = ()) -> dict[str, 
             kept[name] = dict.fromkeys(value, REDACTED)
         elif name == "chunks":
             continue
+        elif name == "value":
+            kept[name] = REDACTED
         elif isinstance(value, bytes):
             kept[name] = f"{len(value)} bytes"
         else:

@@ -92,6 +92,8 @@ def helper() -> Iterator[HelperClient]:
     double.commands.returns([])
     double.command_runs.returns([])
     double.prune_releases.returns(admin_pb2.RemoveReleasesResponse())
+    double.secrets.returns([])
+    double.set_env.returns(admin_pb2.ConfigReport(applied=True))
 
     def make(address: str, token: str) -> HelperClient:
         return double  # type: ignore[no-any-return]
@@ -166,7 +168,9 @@ def running_site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RunningSi
 
     config = home / "muru.toml"
     config.write_text(
-        (ROOT / "deploy" / "site" / "muru.toml").read_text().format(listen=f"127.0.0.1:{port}")
+        (ROOT / "deploy" / "site" / "muru.toml")
+        .read_text()
+        .replace("{listen}", f"127.0.0.1:{port}")
     )
     flags = [
         "--state-dir", str(home / "state"),

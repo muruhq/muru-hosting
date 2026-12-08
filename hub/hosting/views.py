@@ -551,6 +551,95 @@ def site_tokens(request: HttpRequest, owner: str, name: str) -> HttpResponse:
     )
 
 
+def site_settings(request: HttpRequest, owner: str, name: str) -> HttpResponse:
+    """Show a site's own environment variables and secrets to whoever may change them.
+
+    A secret is shown by its name and whether it has a value, never the
+    value. A daemon that cannot be asked is said so in place of the lists.
+    """
+
+    found = _operable_site(request, owner, name)
+    assert isinstance(request.user, User)
+    current, error = None, ""
+
+    try:
+        current = services.settings_of(found, request.user)
+    except services.ActionRefused as refused:
+        error = str(refused)
+
+    return render(
+        request, "hosting/settings.html", {"site": found, "settings": current, "error": error}
+    )
+
+
+@require_POST
+def env_set(request: HttpRequest, owner: str, name: str) -> HttpResponse:
+    """Set one of a site's own environment variables."""
+
+    variable, value = request.POST.get("name", "").strip(), request.POST.get("value", "")
+
+    return _act(
+        request,
+        owner,
+        name,
+        lambda found, actor: services.set_env(found, {variable: value}, actor=actor),
+        to="site-settings",
+    )
+
+
+@require_POST
+def env_remove(request: HttpRequest, owner: str, name: str, variable: str) -> HttpResponse:
+    """Remove one of a site's own environment variables."""
+
+    return _act(
+        request,
+        owner,
+        name,
+        lambda found, actor: services.set_env(found, {}, [variable], actor),
+        to="site-settings",
+    )
+
+
+@require_POST
+def secret_set(request: HttpRequest, owner: str, name: str) -> HttpResponse:
+    """Give one of a site's secrets a value."""
+
+    secret, value = request.POST.get("name", "").strip(), request.POST.get("value", "")
+
+    return _act(
+        request,
+        owner,
+        name,
+        lambda found, actor: services.set_secret(found, secret, value, actor),
+        to="site-settings",
+    )
+
+
+@require_POST
+def secret_remove(request: HttpRequest, owner: str, name: str, secret: str) -> HttpResponse:
+    """Remove the value of one of a site's secrets."""
+
+    return _act(
+        request,
+        owner,
+        name,
+        lambda found, actor: services.remove_secret(found, secret, actor),
+        to="site-settings",
+    )
+
+
+@require_POST
+def redeploy(request: HttpRequest, owner: str, name: str) -> HttpResponse:
+    """Deploy the source of the serving release again, for the site's settings to reach it."""
+
+    def action(found: Site, actor: User) -> str:
+        made = services.redeploy(found, actor)
+
+        return f"Queued deploy {made.pk}, of the serving release's source again."
+
+    return _act(request, owner, name, action)
+
+
 def access(request: HttpRequest, owner: str, name: str) -> HttpResponse:
     """Show who is on a site to its owner or an admin, who say who its members and viewers are."""
 

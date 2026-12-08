@@ -233,16 +233,22 @@ application so that every release takes them.
 
 - `muructl hosting env set NAME=VALUE` and `muructl hosting secret set
   NAME` change them through the hub, which a member may do and the audit
-  log records, a secret's value never shown again.
+  log records, a secret's value never shown again. `secret set` reads
+  the value from standard input, so that it is on no command line and
+  in no shell's history, and asks a terminal not to show it.
 
-- A change reaches the workers with the next release, or with a restart
-  the command offers.
+- A change reaches the workers with the next release. A restart of the
+  workers does not read the settings again, so the command that offers
+  it is `muructl hosting redeploy`, which deploys the serving release's
+  source again as a new release (section 8.7).
 
-- The application reads the same names wherever it runs. A project that
-  declares the names it needs lets the tool say, before a deploy, which
-  of them the site lacks.
+- The application reads the same names wherever it runs. A project
+  names each secret it needs, so the tool says, before a deploy, which
+  of them the site has no value for, and sends nothing while one is
+  lacking.
 
-Where a site's secrets are kept is an open question (section 13).
+A site's secrets are kept by its daemon, in a file store of its own
+(section 8.7, ADR 0004).
 
 ## 16.7 The tool and Muru
 
@@ -281,6 +287,9 @@ runs it. Run that way, its help and its errors name `muructl hosting`.
 | `sites`, `link OWNER/NAME` | the sites the person sees; write the site, and the hub where the project names none, into the project's settings, once the hub shows the person the site, or saying it was not looked for |
 | `deploy` | check, pack, upload and follow, with `--hold`, `--canary [STEPS]`, `--capacity own\|shared`, `--before-traffic COMMAND`, `--dry-run`, `--no-wait`, `--no-check` and `-m` |
 | `status`, `open` | the site's state; its address, or with `--hub-page` its page on the hub, in a browser |
+| `env`, `env set NAME=VALUE...`, `env unset NAME...` | the site's own environment variables; set or remove some (section 8.7) |
+| `secret`, `secret set NAME`, `secret remove NAME` | the site's secrets and whether each has a value; give one the value read from standard input, or remove it |
+| `redeploy` | deploy the serving release's source again and follow it, with `--no-wait`, for a change of the site's settings to reach its workers |
 | `policy`, `approve DEPLOY`, `decline DEPLOY` | the site's deploy policy, or set it with `--traffic asked\|canary\|approval` and `--committed-only true\|false`; let a deploy that waits for approval go on, or turn it down (section 8.2.1) |
 | `release list`, `rollback`, `promote RELEASE` | releases and where traffic goes |
 | `release prune --keep N` | remove old releases and unused sources (section 8.6), or with `--dry-run` say which would go |
@@ -332,9 +341,12 @@ runs it. Run that way, its help and its errors name `muructl hosting`.
   read, so with one the tool stops once the canary has started.
 
 - **`deploy --dry-run`** says what would be uploaded and how traffic
-  would move. It does not yet set the project's settings beside the
-  site's, which the hub does not give (#62).
+  would move, and which secrets the project names that the site has no
+  value for, from the site's settings as the hub gives them. A deploy
+  itself stops there, before anything is packed. A deploy token does
+  not read a site's settings, so with one the comparison is left to the
+  site's daemon, which refuses the release.
 
-Not built: `preview`, `env` and `secret` (#62), the tail of a failed
+Not built: `preview`, the tail of a failed
 release's log after a deploy fails, release builds for download, and
 completing a site's releases and declared commands from the hub.
