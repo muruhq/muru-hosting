@@ -159,13 +159,20 @@ class SiteFeed:
                         {"type": "http.response.body", "body": b"".join(chunks), "more_body": True}
                     )
             finally:
-                events.cancel()
-
-                if self._log is not None:
-                    self._log.cancel()
+                # Each follower is waited for once it is cancelled, so that
+                # it has left gRPC's stream before the channel closes. One
+                # still inside the stream when the worker's loop ends is
+                # logged as a generator that could not be closed.
 
                 if self._batch is not None:
                     self._batch.cancel()
+
+                ending = [task for task in (events, self._log) if task is not None]
+
+                for task in ending:
+                    task.cancel()
+
+                await asyncio.gather(*ending, return_exceptions=True)
 
     def _follow_log(self, stub: admin_pb2_grpc.AdminStub) -> None:
         """Start following the serving release's log, in place of any log followed before."""
