@@ -34,7 +34,7 @@ dev = [
     # Muru's runtime library, which muructl provides to the hub when it runs
     # it, so that the tests and the type check import the same release. It
     # moves with the muructl pin.
-    "muru==0.1.0a43",
+    "muru==0.1.0a48",
     "pytest>=9.2.0",
     "pytest-django>=4.14.0",
     "django-stubs>=6.1.2",
